@@ -7,13 +7,19 @@ export interface DisasterScoringWeights {
   contradict: Record<string, number>;
 }
 
+export interface DisasterConfidenceConfig {
+  halfLifeHours: number;
+  priorFor: number;
+  priorAgainst: number;
+  minEvidence: number;
+  likelyThreshold: number;
+  misleadingThreshold: number;
+}
+
 export interface DisasterSettingConfig {
   scoringWeights: DisasterScoringWeights;
   duplicateRadiusMeters: number;
-  conflict: {
-    minContradicts: number;
-    ratioThreshold: number;
-  };
+  confidence: DisasterConfidenceConfig;
   ranking: {
     confidenceWeight: number;
     severityWeight: number;

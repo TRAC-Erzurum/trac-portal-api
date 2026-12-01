@@ -17,7 +17,6 @@ import {
 import { Disaster } from '../entities/disaster.entity';
 import { DisasterMembership } from '../entities/disaster-membership.entity';
 import { Observation } from '../entities/observation.entity';
-import { DisasterSettingConfig } from '../entities/disaster-setting.entity';
 import { CreateDisasterDto } from '../dto/create-disaster.dto';
 import { UpdateDisasterDto } from '../dto/update-disaster.dto';
 import { DisasterQueryDto } from '../dto/disaster-query.dto';
@@ -118,20 +117,6 @@ export class DisasterService {
     };
   }
 
-  private isConflicting(
-    observation: Pick<Observation, 'supportCount' | 'contradictCount'>,
-    config: DisasterSettingConfig,
-  ): boolean {
-    const total = observation.supportCount + observation.contradictCount;
-    if (total === 0) {
-      return false;
-    }
-    return (
-      observation.contradictCount >= config.conflict.minContradicts &&
-      observation.contradictCount / total >= config.conflict.ratioThreshold
-    );
-  }
-
   private async computeStatsForDisasters(
     disasterIds: string[],
   ): Promise<Map<string, DisasterStats>> {
@@ -144,6 +129,7 @@ export class DisasterService {
     }
 
     const config = await this.observationScoringService.getConfig();
+    const now = new Date();
 
     const totals = await this.observationRepository
       .createQueryBuilder('obs')
@@ -203,13 +189,23 @@ export class DisasterService {
 
     const rootObservations = await this.observationRepository
       .createQueryBuilder('obs')
-      .select(['obs.disasterId', 'obs.supportCount', 'obs.contradictCount'])
+      .select([
+        'obs.id',
+        'obs.disasterId',
+        'obs.createdByUserId',
+        'obs.eventTime',
+      ])
       .where('obs.disasterId IN (:...ids)', { ids: disasterIds })
       .andWhere('obs.parentObservationId IS NULL')
       .getMany();
 
+    const confidence = await this.observationScoringService.evaluateConfidence(
+      rootObservations,
+      config,
+      now,
+    );
     for (const observation of rootObservations) {
-      if (this.isConflicting(observation, config)) {
+      if (confidence.get(observation.id)?.label === 'CONFLICTING') {
         const stats = statsMap.get(observation.disasterId);
         stats.conflictingCount++;
       }

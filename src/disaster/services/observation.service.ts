@@ -23,6 +23,7 @@ import { ObservationQueryDto } from '../dto/observation-query.dto';
 import { SimilarObservationQueryDto } from '../dto/similar-observation-query.dto';
 import { isChildAllowed, isRootType } from '../constants/observation-hierarchy';
 import { resolveRootObservationLocation } from '../utils/observation-location.util';
+import type { ObservationConfidenceLabel } from '../utils/observation-confidence';
 import { DisasterService } from './disaster.service';
 import { ObservationScoringService } from './observation-scoring.service';
 @Injectable()
@@ -50,6 +51,7 @@ export class ObservationService {
       Observation & {
         rankingScore: number;
         conflicting: boolean;
+        confidenceLabel: ObservationConfidenceLabel;
         reporterCallSign: string | null;
         reporterEmail: string | null;
       }
@@ -94,22 +96,31 @@ export class ObservationService {
       }
     }
 
-    const ranked = await Promise.all(
-      observations.map(async (observation) => {
-        const rankingScore =
-          await this.scoringService.rankingScore(observation);
-        const conflicting =
-          await this.scoringService.isConflicting(observation);
-        const reporter = reporterMap.get(observation.createdByUserId);
-        return {
-          ...observation,
-          rankingScore,
-          conflicting,
-          reporterCallSign: reporter?.callSign ?? null,
-          reporterEmail: reporter?.email ?? null,
-        };
-      }),
+    const config = await this.scoringService.getConfig();
+    const now = new Date();
+    const confidence = await this.scoringService.evaluateConfidence(
+      observations,
+      config,
+      now,
     );
+
+    const ranked = observations.map((observation) => {
+      const result = confidence.get(observation.id);
+      const reporter = reporterMap.get(observation.createdByUserId);
+      return {
+        ...observation,
+        rankingScore: this.scoringService.rankingScore(
+          observation,
+          result.ratio,
+          config,
+          now,
+        ),
+        confidenceLabel: result.label,
+        conflicting: result.label === 'CONFLICTING',
+        reporterCallSign: reporter?.callSign ?? null,
+        reporterEmail: reporter?.email ?? null,
+      };
+    });
 
     ranked.sort((a, b) => b.rankingScore - a.rankingScore);
     return ranked;
