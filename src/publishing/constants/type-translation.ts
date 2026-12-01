@@ -19,9 +19,10 @@ export type TargetRecordType =
 
 /**
  * - `record`: a new record of that type at the target.
- * - `resolve`: no new record; reports the parent observation's record resolved.
- * - `skip`: progress types, never published (the contract has no equivalent
- *   and sending them as new records would misreport them).
+ * - `resolve`: no new record; reports the record it closes as resolved. Only
+ *   done when the follow-up closes its target (see the lifecycle map).
+ * - `skip`: progress-only types, never published (the contract has no
+ *   equivalent and sending them as new records would misreport them).
  */
 export type TypeTranslation =
   | { kind: 'record'; type: TargetRecordType }
@@ -35,7 +36,7 @@ const record = (type: TargetRecordType): TypeTranslation => ({
 const RESOLVE: TypeTranslation = { kind: 'resolve' };
 const SKIP: TypeTranslation = { kind: 'skip' };
 
-/** The portal's 26 observation types translated to the target contract's 14. */
+/** The portal's 30 observation types translated to the target contract's 14. */
 export const TARGET_TYPE_TRANSLATION: Record<ObservationType, TypeTranslation> =
   {
     [ObservationType.COLLAPSED_BUILDING]: record('collapsedBuilding'),
@@ -60,8 +61,12 @@ export const TARGET_TYPE_TRANSLATION: Record<ObservationType, TypeTranslation> =
     [ObservationType.RESOURCE_FULFILLED]: RESOLVE,
     [ObservationType.ROAD_OPENED]: RESOLVE,
     [ObservationType.SERVICE_RESTORED]: RESOLVE,
+    [ObservationType.ASSEMBLY_AREA_CLOSED]: RESOLVE,
+    [ObservationType.MEDICAL_POINT_CLOSED]: RESOLVE,
+    [ObservationType.SITUATION_RESOLVED]: RESOLVE,
+    [ObservationType.DECEASED_TRANSFERRED]: RESOLVE,
+    [ObservationType.DEBRIS_REMOVED]: RESOLVE,
+    [ObservationType.STRUCTURE_SECURED]: RESOLVE,
     [ObservationType.RESOURCE_DISPATCHED]: SKIP,
     [ObservationType.RESOURCE_DELIVERED]: SKIP,
-    [ObservationType.DEBRIS_REMOVED]: SKIP,
-    [ObservationType.STRUCTURE_SECURED]: SKIP,
   };

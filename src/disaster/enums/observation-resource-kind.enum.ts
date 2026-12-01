@@ -1,0 +1,9 @@
+export enum ObservationResourceKind {
+  WATER = 'WATER',
+  FOOD = 'FOOD',
+  SHELTER = 'SHELTER',
+  MEDICAL_SUPPLIES = 'MEDICAL_SUPPLIES',
+  ENERGY = 'ENERGY',
+  PERSONNEL = 'PERSONNEL',
+  OTHER = 'OTHER',
+}

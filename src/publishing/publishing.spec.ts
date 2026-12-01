@@ -430,47 +430,98 @@ describe('a record the recipient already has', () => {
 });
 
 describe('a resolution-type observation', () => {
-  it('resolves the related record instead of creating a new one', async () => {
+  it('resolves the record it closes instead of creating a new one', async () => {
     const disaster = await sharingDisaster();
     const building = await observe(disaster.id);
+    const fire = await observe(disaster.id, {
+      type: 'FIRE',
+      parentObservationId: building,
+    });
     const extinguished = await observe(disaster.id, {
       type: 'FIRE_EXTINGUISHED',
       parentObservationId: building,
+      followsObservationId: fire,
       description: 'Yangın söndürüldü',
     });
 
     await deliver();
 
-    expect([...target.records.keys()]).toEqual([building]);
-    expect(target.records.get(building).resolvedBy).toBe(extinguished);
+    expect([...target.records.keys()]).toEqual([building, fire]);
+    expect(target.records.get(fire).resolvedBy).toBe(extinguished);
+    expect(target.records.get(building).resolvedBy).toBeNull();
     const sent = target.requests.find(
       (r) => r.body?.externalId === extinguished,
     );
-    expect(sent.body.resolves).toBe(building);
+    expect(sent.body.resolves).toBe(fire);
     expect(sent.body).not.toHaveProperty('type');
   });
 
-  it('is not queued when its parent was never queued', async () => {
+  it('resolves a need, not the root, when fulfilment is linked to it', async () => {
+    const disaster = await sharingDisaster();
+    const building = await observe(disaster.id);
+    const need = await observe(disaster.id, {
+      type: 'RESOURCE_NEED',
+      parentObservationId: building,
+      resourceKind: 'WATER',
+    });
+    const fulfilled = await observe(disaster.id, {
+      type: 'RESOURCE_FULFILLED',
+      parentObservationId: building,
+      followsObservationId: need,
+    });
+
+    await deliver();
+
+    expect(target.records.get(need).resolvedBy).toBe(fulfilled);
+    expect(target.records.get(building).resolvedBy).toBeNull();
+  });
+
+  it('is not queued when the record it closes was never queued', async () => {
     const disaster = await createDisaster();
     const building = await observe(disaster.id);
+    const fire = await observe(disaster.id, {
+      type: 'FIRE',
+      parentObservationId: building,
+    });
     await savePublishing(disaster.id, {}).expect(200);
     await observe(disaster.id, {
       type: 'FIRE_EXTINGUISHED',
       parentObservationId: building,
+      followsObservationId: fire,
     });
 
     expect(t.repos.queue.rows).toHaveLength(0);
   });
 
-  it('is never queued for progress types', async () => {
+  it('is never queued for progress-only links', async () => {
     const disaster = await sharingDisaster();
-    const building = await observe(disaster.id);
+    const road = await observe(disaster.id, { type: 'ROAD_BLOCKED' });
     await observe(disaster.id, {
       type: 'DEBRIS_REMOVED',
-      parentObservationId: building,
+      parentObservationId: road,
     });
 
     expect(t.repos.queue.rows).toHaveLength(1);
+  });
+
+  it('resolves a collapsed building on debris removal, but only progresses a blocked road', async () => {
+    const disaster = await sharingDisaster();
+    const building = await observe(disaster.id);
+    const debris = await observe(disaster.id, {
+      type: 'DEBRIS_REMOVED',
+      parentObservationId: building,
+    });
+    const road = await observe(disaster.id, { type: 'ROAD_BLOCKED' });
+    await observe(disaster.id, {
+      type: 'DEBRIS_REMOVED',
+      parentObservationId: road,
+    });
+
+    await deliver();
+
+    expect(target.records.get(building).resolvedBy).toBe(debris);
+    expect(target.records.get(road).resolvedBy).toBeNull();
+    expect(t.repos.queue.rows).toHaveLength(3);
   });
 });
 
@@ -699,25 +750,27 @@ describe('syncing a disaster', () => {
   it('sends a resolution after the record it resolves', async () => {
     const disaster = await createDisaster();
     const building = await observe(disaster.id);
+    const fire = await observe(disaster.id, {
+      type: 'FIRE',
+      parentObservationId: building,
+    });
     const extinguished = await observe(disaster.id, {
       type: 'FIRE_EXTINGUISHED',
       parentObservationId: building,
-    });
-    await observe(disaster.id, {
-      type: 'DEBRIS_REMOVED',
-      parentObservationId: building,
+      followsObservationId: fire,
     });
     await savePublishing(disaster.id, {}).expect(200);
 
     const res = await sync(disaster.id).expect(201);
-    expect(res.body.queued).toBe(2);
+    expect(res.body.queued).toBe(3);
     await deliver();
 
     expect(target.requests.map((r) => r.body?.externalId)).toEqual([
       building,
+      fire,
       extinguished,
     ]);
-    expect(target.records.get(building).resolvedBy).toBe(extinguished);
+    expect(target.records.get(fire).resolvedBy).toBe(extinguished);
   });
 
   it('is refused without a recipient, with sharing off, and for anyone but an administrator', async () => {
