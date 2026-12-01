@@ -27,6 +27,10 @@ import { isFollowUpType } from '../constants/observation-lifecycle';
 import { resolveFollowUpTarget } from '../utils/observation-follow-up.util';
 import { resolveRootObservationLocation } from '../utils/observation-location.util';
 import type { ObservationConfidenceLabel } from '../utils/observation-confidence';
+import {
+  computeObservationStatuses,
+  ObservationStatus,
+} from '../utils/observation-status';
 import { DisasterService } from './disaster.service';
 import { ObservationScoringService } from './observation-scoring.service';
 @Injectable()
@@ -55,6 +59,15 @@ export class ObservationService {
         rankingScore: number;
         conflicting: boolean;
         confidenceLabel: ObservationConfidenceLabel;
+        status: ObservationStatus | null;
+        closureRefuted: boolean | null;
+        latestFollowUp: {
+          id: string;
+          type: ObservationType;
+          eventTime: string;
+        } | null;
+        openCount: number | null;
+        groupStatus: ObservationStatus | null;
         reporterCallSign: string | null;
         reporterEmail: string | null;
       }
@@ -62,16 +75,13 @@ export class ObservationService {
   > {
     await this.disasterService.findOne(disasterId);
 
-    const qb = this.observationRepository
+    // All records of the disaster are loaded: a group's status depends on its
+    // children even when rootOnly hides them from the response.
+    const observations = await this.observationRepository
       .createQueryBuilder('observation')
       .leftJoinAndSelect('observation.photos', 'photos')
-      .where('observation.disasterId = :disasterId', { disasterId });
-
-    if (query.rootOnly) {
-      qb.andWhere('observation.parentObservationId IS NULL');
-    }
-
-    const observations = await qb.getMany();
+      .where('observation.disasterId = :disasterId', { disasterId })
+      .getMany();
 
     for (const observation of observations) {
       observation.photos?.sort((a, b) => a.sortOrder - b.sortOrder);
@@ -107,23 +117,46 @@ export class ObservationService {
       now,
     );
 
-    const ranked = observations.map((observation) => {
-      const result = confidence.get(observation.id);
-      const reporter = reporterMap.get(observation.createdByUserId);
-      return {
-        ...observation,
-        rankingScore: this.scoringService.rankingScore(
-          observation,
-          result.ratio,
-          config,
-          now,
-        ),
-        confidenceLabel: result.label,
-        conflicting: result.label === 'CONFLICTING',
-        reporterCallSign: reporter?.callSign ?? null,
-        reporterEmail: reporter?.email ?? null,
-      };
-    });
+    const labels = new Map<string, ObservationConfidenceLabel>();
+    for (const [id, result] of confidence) {
+      labels.set(id, result.label);
+    }
+    const statuses = computeObservationStatuses(observations, labels);
+
+    const ranked = observations
+      .filter(
+        (observation) => !query.rootOnly || !observation.parentObservationId,
+      )
+      .map((observation) => {
+        const result = confidence.get(observation.id);
+        const derived = statuses.get(observation.id);
+        const followUp = derived.latestFollowUp;
+        const reporter = reporterMap.get(observation.createdByUserId);
+        return {
+          ...observation,
+          rankingScore: this.scoringService.rankingScore(
+            observation,
+            result.ratio,
+            config,
+            now,
+          ),
+          confidenceLabel: result.label,
+          conflicting: result.label === 'CONFLICTING',
+          status: derived.status,
+          closureRefuted: derived.closureRefuted,
+          latestFollowUp: followUp
+            ? {
+                id: followUp.id,
+                type: followUp.type,
+                eventTime: followUp.eventTime.toISOString(),
+              }
+            : null,
+          openCount: derived.openCount,
+          groupStatus: derived.groupStatus,
+          reporterCallSign: reporter?.callSign ?? null,
+          reporterEmail: reporter?.email ?? null,
+        };
+      });
 
     ranked.sort((a, b) => b.rankingScore - a.rankingScore);
     return ranked;
