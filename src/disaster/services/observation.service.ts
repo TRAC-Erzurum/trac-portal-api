@@ -17,11 +17,14 @@ import {
 } from '../../activity/enums/activity-type.enum';
 import { PublicationService } from '../../publishing/services/publication.service';
 import { Observation } from '../entities/observation.entity';
+import { ObservationType } from '../enums/observation-type.enum';
 import { ObservationPhoto } from '../entities/observation-photo.entity';
 import { CreateObservationDto } from '../dto/create-observation.dto';
 import { ObservationQueryDto } from '../dto/observation-query.dto';
 import { SimilarObservationQueryDto } from '../dto/similar-observation-query.dto';
 import { isChildAllowed, isRootType } from '../constants/observation-hierarchy';
+import { isFollowUpType } from '../constants/observation-lifecycle';
+import { resolveFollowUpTarget } from '../utils/observation-follow-up.util';
 import { resolveRootObservationLocation } from '../utils/observation-location.util';
 import type { ObservationConfidenceLabel } from '../utils/observation-confidence';
 import { DisasterService } from './disaster.service';
@@ -222,7 +225,10 @@ export class ObservationService {
     let lat: number | null;
     let lng: number | null;
     let locationLabel: string | null;
+    let province: string | null;
+    let district: string | null;
     let parentObservationId: string | null = null;
+    let followsObservationId: string | null = null;
 
     if (dto.parentObservationId) {
       const parent = await this.observationRepository.findOne({
@@ -242,6 +248,24 @@ export class ObservationService {
       lat = parent.lat;
       lng = parent.lng;
       locationLabel = parent.locationLabel;
+      province = parent.province;
+      district = parent.district;
+
+      if (isFollowUpType(dto.type)) {
+        const children = await this.observationRepository.find({
+          where: { parentObservationId: parent.id, disasterId },
+        });
+        const target = resolveFollowUpTarget({
+          followUpType: dto.type,
+          parent,
+          children,
+          followsObservationId: dto.followsObservationId,
+        });
+        if (!target) {
+          throw new BadRequestException('error.invalidData');
+        }
+        followsObservationId = target;
+      }
     } else {
       if (!isRootType(dto.type)) {
         throw new BadRequestException('error.invalidData');
@@ -250,15 +274,32 @@ export class ObservationService {
       lat = location.lat;
       lng = location.lng;
       locationLabel = location.locationLabel;
+      province = dto.province?.trim() || null;
+      district = dto.district?.trim() || null;
+    }
+
+    // A link is only meaningful on a follow-up (already checked above).
+    if (!isFollowUpType(dto.type) && dto.followsObservationId) {
+      throw new BadRequestException('error.invalidData');
+    }
+
+    // Needs carry a resource kind; no other type may.
+    const isNeed = dto.type === ObservationType.RESOURCE_NEED;
+    if (isNeed !== Boolean(dto.resourceKind)) {
+      throw new BadRequestException('error.invalidData');
     }
 
     const observation = this.observationRepository.create({
       disasterId,
       parentObservationId,
+      followsObservationId,
       type: dto.type,
       lat,
       lng,
       locationLabel,
+      province,
+      district,
+      resourceKind: dto.resourceKind ?? null,
       severity: dto.severity ?? null,
       description: dto.description?.trim() || null,
       eventTime: dto.eventTime ? new Date(dto.eventTime) : new Date(),

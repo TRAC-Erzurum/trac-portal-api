@@ -7,6 +7,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, QueryFailedError, Repository } from 'typeorm';
 import { Disaster } from '../../disaster/entities/disaster.entity';
+import { getFollowUpRelation } from '../../disaster/constants/observation-lifecycle';
 import { Observation } from '../../disaster/entities/observation.entity';
 import { ObservationType } from '../../disaster/enums/observation-type.enum';
 import { User } from '../../user/entities/user.entity';
@@ -70,29 +71,39 @@ export interface DisasterSyncResult extends DisasterPublishingView {
 const DEFAULT_HISTORY_LIMIT = 25;
 const MAX_HISTORY_LIMIT = 100;
 
+/** The record a follow-up acts on, with its type and its queue status for the target. */
+interface LinkedRecord {
+  id: string;
+  type: ObservationType;
+  /** `undefined` when the target never got a queue row. */
+  status: PublicationStatus | undefined;
+}
+
+/** A follow-up links to the record it acts on; legacy rows fall back to the parent. */
+function linkedRecordId(observation: Observation): string | null {
+  return observation.followsObservationId ?? observation.parentObservationId;
+}
+
 /**
  * What an observation is published as, or `null` when it never is.
- * `parentStatus` is the queue status of its parent for the same target.
+ * A resolution is published only when the follow-up closes its linked record
+ * (progress-only links are skipped), and only when that record was queued.
  */
 function recordKindFor(
   observation: Observation,
-  parentStatus: PublicationStatus | undefined,
+  linked: LinkedRecord | undefined,
 ): RecordKind | null {
   const translation = TARGET_TYPE_TRANSLATION[observation.type];
   if (translation.kind === 'skip') return null;
-  if (translation.kind === 'resolve') {
-    const parentId = observation.parentObservationId;
-    // A resolve for a record the target will never have could never succeed.
-    if (
-      !parentId ||
-      !parentStatus ||
-      parentStatus === PublicationStatus.FAILED
-    ) {
-      return null;
-    }
-    return { kind: 'resolve', resolves: parentId };
+  if (translation.kind === 'record') return translation;
+  // A resolve for a record the target will never have could never succeed.
+  if (!linked || !linked.status || linked.status === PublicationStatus.FAILED) {
+    return null;
   }
-  return translation;
+  if (getFollowUpRelation(observation.type, linked.type) !== 'CLOSING') {
+    return null;
+  }
+  return { kind: 'resolve', resolves: linked.id };
 }
 
 function isUniqueViolation(error: unknown): boolean {
@@ -282,14 +293,19 @@ export class PublicationService {
           : r.status,
       ]),
     );
+    const byId = new Map(observations.map((o) => [o.id, o]));
     const missing: { observation: Observation; kind: RecordKind }[] = [];
     for (const observation of observations) {
       if (status.has(observation.id)) continue;
+      const linkedId = linkedRecordId(observation);
+      const linkedObservation = linkedId ? byId.get(linkedId) : undefined;
       const kind = recordKindFor(
         observation,
-        observation.parentObservationId
-          ? status.get(observation.parentObservationId)
-          : undefined,
+        linkedObservation && {
+          id: linkedObservation.id,
+          type: linkedObservation.type,
+          status: status.get(linkedObservation.id),
+        },
       );
       if (!kind) continue;
       missing.push({ observation, kind });
@@ -472,12 +488,27 @@ export class PublicationService {
     const targetId = disaster.publishTargetId;
     if (!disaster.publishingEnabled || !targetId) return;
 
-    const parentRow = observation.parentObservationId
-      ? await queueRepository.findOne({
-          where: { observationId: observation.parentObservationId, targetId },
-        })
-      : null;
-    const kind = recordKindFor(observation, parentRow?.status);
+    let linked: LinkedRecord | undefined;
+    const linkedId = linkedRecordId(observation);
+    if (
+      linkedId &&
+      TARGET_TYPE_TRANSLATION[observation.type].kind === 'resolve'
+    ) {
+      const linkedObservation = await (
+        manager?.getRepository(Observation) ?? this.observationRepository
+      ).findOne({ where: { id: linkedId } });
+      if (linkedObservation) {
+        const linkedRow = await queueRepository.findOne({
+          where: { observationId: linkedId, targetId },
+        });
+        linked = {
+          id: linkedObservation.id,
+          type: linkedObservation.type,
+          status: linkedRow?.status,
+        };
+      }
+    }
+    const kind = recordKindFor(observation, linked);
     if (!kind) return;
 
     const reporter = await this.userService.findOne(
