@@ -1,7 +1,7 @@
 import { ObservationType } from '../../disaster/enums/observation-type.enum';
 import { TARGET_TYPE_TRANSLATION } from './type-translation';
 
-describe('translation of the 26 observation types to the target contract', () => {
+describe('translation of the 30 observation types to the target contract', () => {
   it.each([
     [
       ObservationType.COLLAPSED_BUILDING,
@@ -37,10 +37,14 @@ describe('translation of the 26 observation types to the target contract', () =>
     [ObservationType.RESOURCE_FULFILLED, { kind: 'resolve' }],
     [ObservationType.ROAD_OPENED, { kind: 'resolve' }],
     [ObservationType.SERVICE_RESTORED, { kind: 'resolve' }],
+    [ObservationType.ASSEMBLY_AREA_CLOSED, { kind: 'resolve' }],
+    [ObservationType.MEDICAL_POINT_CLOSED, { kind: 'resolve' }],
+    [ObservationType.SITUATION_RESOLVED, { kind: 'resolve' }],
+    [ObservationType.DECEASED_TRANSFERRED, { kind: 'resolve' }],
+    [ObservationType.DEBRIS_REMOVED, { kind: 'resolve' }],
+    [ObservationType.STRUCTURE_SECURED, { kind: 'resolve' }],
     [ObservationType.RESOURCE_DISPATCHED, { kind: 'skip' }],
     [ObservationType.RESOURCE_DELIVERED, { kind: 'skip' }],
-    [ObservationType.DEBRIS_REMOVED, { kind: 'skip' }],
-    [ObservationType.STRUCTURE_SECURED, { kind: 'skip' }],
   ])('%s → %j', (type, expected) => {
     expect(TARGET_TYPE_TRANSLATION[type]).toEqual(expected);
   });

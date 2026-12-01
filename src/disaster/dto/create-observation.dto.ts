@@ -6,6 +6,7 @@ import {
   IsString,
   IsUUID,
 } from 'class-validator';
+import { ObservationResourceKind } from '../enums/observation-resource-kind.enum';
 import { ObservationSeverity } from '../enums/observation-severity.enum';
 import { ObservationType } from '../enums/observation-type.enum';
 
@@ -13,6 +14,11 @@ export class CreateObservationDto {
   @IsOptional()
   @IsUUID()
   parentObservationId?: string;
+
+  /** Required for closing and progress follow-ups unless the parent root is their target. */
+  @IsOptional()
+  @IsUUID()
+  followsObservationId?: string;
 
   @IsEnum(ObservationType)
   type: ObservationType;
@@ -28,6 +34,21 @@ export class CreateObservationDto {
   @IsOptional()
   @IsString()
   locationLabel?: string;
+
+  /** Required for `RESOURCE_NEED`, forbidden for every other type. */
+  @IsOptional()
+  @IsEnum(ObservationResourceKind)
+  resourceKind?: ObservationResourceKind;
+
+  /** Stored on roots only; children copy their parent's value. */
+  @IsOptional()
+  @IsString()
+  province?: string;
+
+  /** Stored on roots only; children copy their parent's value. */
+  @IsOptional()
+  @IsString()
+  district?: string;
 
   @IsOptional()
   @IsEnum(ObservationSeverity)

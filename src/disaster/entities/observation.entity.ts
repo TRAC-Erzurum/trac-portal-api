@@ -7,6 +7,7 @@ import {
   OneToMany,
 } from 'typeorm';
 import { BaseEntity } from '../../shared/entities/base.entity';
+import { ObservationResourceKind } from '../enums/observation-resource-kind.enum';
 import { ObservationSeverity } from '../enums/observation-severity.enum';
 import { ObservationType } from '../enums/observation-type.enum';
 import { Disaster } from './disaster.entity';
@@ -17,12 +18,17 @@ import { ObservationPhoto } from './observation-photo.entity';
 @Index(['disasterId'])
 @Index(['parentObservationId'])
 @Index(['lat', 'lng'])
+@Index(['followsObservationId'])
 export class Observation extends BaseEntity {
   @Column({ type: 'uuid' })
   disasterId: string;
 
   @Column({ type: 'uuid', nullable: true })
   parentObservationId: string | null;
+
+  /** The specific record a closing or progress follow-up acts on. */
+  @Column({ type: 'uuid', nullable: true })
+  followsObservationId: string | null;
 
   @Column({
     type: 'enum',
@@ -39,6 +45,20 @@ export class Observation extends BaseEntity {
 
   @Column({ type: 'varchar', nullable: true })
   locationLabel: string | null;
+
+  @Column({ type: 'varchar', nullable: true })
+  province: string | null;
+
+  @Column({ type: 'varchar', nullable: true })
+  district: string | null;
+
+  @Column({
+    type: 'enum',
+    enum: ObservationResourceKind,
+    enumName: 'observation_resource_kind_enum',
+    nullable: true,
+  })
+  resourceKind: ObservationResourceKind | null;
 
   @Column({
     type: 'enum',
