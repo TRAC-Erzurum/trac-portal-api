@@ -338,7 +338,8 @@ export class DashboardService {
     return nets.map((net) => ({
       id: net.id,
       name: net.name,
-      operatorCallSign: net.operator?.callSign || 'Unknown',
+      operatorCallSign:
+        net.operatorCallSign || net.operator?.callSign || 'Unknown',
       attendeeCount: attendeeCounts.get(net.id) || 0,
       startedAt: net.startedAt,
       durationMinutes: net.startedAt
@@ -390,7 +391,8 @@ export class DashboardService {
     return nets.map((net) => ({
       id: net.id,
       name: net.name,
-      operatorCallSign: net.operator?.callSign || 'Unknown',
+      operatorCallSign:
+        net.operatorCallSign || net.operator?.callSign || 'Unknown',
       certificateTemplateId: net.certificateTemplateId ?? undefined,
       branch: net.branch
         ? {
@@ -432,7 +434,8 @@ export class DashboardService {
     return nets.map((net) => ({
       id: net.id,
       name: net.name,
-      operatorCallSign: net.operator?.callSign || 'Unknown',
+      operatorCallSign:
+        net.operatorCallSign || net.operator?.callSign || 'Unknown',
       endedAt:
         net.endedAt instanceof Date
           ? net.endedAt.toISOString()
@@ -491,7 +494,8 @@ export class DashboardService {
       return {
         id: net.id,
         name: net.name,
-        operatorCallSign: net.operator?.callSign || 'Unknown',
+        operatorCallSign:
+          net.operatorCallSign || net.operator?.callSign || 'Unknown',
         attendeeCount: attendeeCounts.get(net.id) || 0,
         startedAt: net.startedAt,
         durationMinutes: duration,
@@ -760,7 +764,7 @@ export class DashboardService {
         const qb = this.attendeeRepository
           .createQueryBuilder('attendee')
           .innerJoin('attendee.net', 'net')
-          .select('COUNT(DISTINCT UPPER(TRIM(attendee.callSign)))', 'count')
+          .select('COUNT(DISTINCT attendee."operatorId")', 'count')
           .where('net.startedAt IS NOT NULL')
           .andWhere('net.endedAt IS NOT NULL');
         this.applyBranchFilter(qb, branchIds);
@@ -802,15 +806,14 @@ export class DashboardService {
           .leftJoin('attendee.operator', 'operator')
           .leftJoin('operator.user', 'user')
           .select([
-            'UPPER(TRIM(attendee.callSign)) as "callSign"',
+            'operator.callSign as "callSign"',
             'operator.id as "operatorId"',
             'user.picture as "picture"',
-            'COUNT(attendee.id) as value',
+            'COUNT(DISTINCT net.id) as value',
           ])
           .where('net.startedAt IS NOT NULL')
           .andWhere('net.endedAt IS NOT NULL')
-          .groupBy('UPPER(TRIM(attendee.callSign))')
-          .addGroupBy('operator.id')
+          .groupBy('operator.id')
           .addGroupBy('user.picture')
           .orderBy('value', 'DESC')
           .limit(5);
@@ -983,7 +986,7 @@ export class DashboardService {
           .leftJoin('attendee.net', 'net')
           .select([
             'COUNT(attendee.id) as "totalAttendees"',
-            'COUNT(DISTINCT UPPER(TRIM(attendee.callSign))) as "uniqueParticipants"',
+            'COUNT(DISTINCT attendee."operatorId") as "uniqueParticipants"',
           ])
           .where('net.startedAt >= :start', { start })
           .andWhere('net.startedAt <= :end', { end })
@@ -1208,7 +1211,7 @@ export class DashboardService {
     const [completedNets, uniqueResult] = await Promise.all([
       qbNet.getCount(),
       qbAttendee
-        .select('COUNT(DISTINCT UPPER(TRIM(attendee.callSign)))', 'count')
+        .select('COUNT(DISTINCT attendee."operatorId")', 'count')
         .getRawOne(),
     ]);
 
@@ -1454,7 +1457,7 @@ export class DashboardService {
   ): Promise<GeographyStatsResponse> {
     const countExpr =
       mode === 'unique'
-        ? 'COUNT(DISTINCT UPPER(TRIM(attendee.callSign)))'
+        ? 'COUNT(DISTINCT attendee."operatorId")'
         : 'COUNT(attendee.id)';
 
     const countriesQb = this.attendeeRepository
@@ -1576,7 +1579,7 @@ export class DashboardService {
         this.attendeeRepository
           .createQueryBuilder('attendee')
           .innerJoin('attendee.net', 'net')
-          .select('COUNT(DISTINCT UPPER(TRIM(attendee.callSign)))', 'count')
+          .select('COUNT(DISTINCT attendee."operatorId")', 'count')
           .where('net.endedAt >= :start', { start })
           .andWhere('net.endedAt <= :endCap', { endCap })
           .andWhere('net.endedAt IS NOT NULL')
