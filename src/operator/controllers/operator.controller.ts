@@ -34,6 +34,7 @@ import { Express } from 'express';
 import { PortalOrBranchLeaderGuard } from '../../branch/guards/portal-or-branch-leader.guard';
 import { MembershipService } from '../../branch/services/membership.service';
 import { CertificateService } from '../../net/services/certificate.service';
+import { OperatorDeleteBlocker } from '../types/operator-delete-blocker.type';
 
 @Controller('operator')
 export class OperatorController {
@@ -82,8 +83,10 @@ export class OperatorController {
 
   @Get(':id')
   @Roles(BranchRole.VOLUNTEER)
-  getOperator(@Param('id') id: string): Promise<Operator> {
-    return this.operatorService.findOne(id);
+  getOperator(
+    @Param('id') id: string,
+  ): Promise<Operator & { deleteBlockers: OperatorDeleteBlocker[] }> {
+    return this.operatorService.findOneWithDeleteBlockers(id);
   }
 
   @Get(':id/stats')

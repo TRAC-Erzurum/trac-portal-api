@@ -30,6 +30,7 @@ import {
   normalizePlainCallSign,
 } from '../../shared/utils/call-sign.util';
 import { OperatorQueryDto } from '../dto/operator-query.dto';
+import { OperatorDeleteBlocker } from '../types/operator-delete-blocker.type';
 
 export interface OperatorSearchResult extends Operator {
   isBranchMember: boolean;
@@ -257,7 +258,11 @@ export class OperatorService {
     query: OperatorQueryDto,
     userId?: string,
   ): Promise<{
-    data: (Operator & { attendedCount: number; managedCount: number })[];
+    data: (Operator & {
+      attendedCount: number;
+      managedCount: number;
+      deleteBlockers: OperatorDeleteBlocker[];
+    })[];
     total: number;
   }> {
     const baseQueryBuilder = this.operatorRepository
@@ -345,8 +350,13 @@ export class OperatorService {
       .limit(query.pageSize)
       .getRawAndEntities();
 
+    const deleteBlockers = await this.getDeleteBlockers(
+      rawAndEntities.entities.map((entity) => entity.id),
+    );
+
     const data = rawAndEntities.entities.map((entity, idx) => ({
       ...entity,
+      deleteBlockers: deleteBlockers.get(entity.id),
       attendedCount: parseInt(
         String(rawAndEntities.raw[idx]?.attendedCount ?? '0'),
         10,
@@ -389,6 +399,16 @@ export class OperatorService {
       throw new NotFoundException(`Operator with ID ${id} not found`);
     }
     return operator;
+  }
+
+  async findOneWithDeleteBlockers(
+    id: string,
+  ): Promise<Operator & { deleteBlockers: OperatorDeleteBlocker[] }> {
+    const operator = await this.findOne(id);
+    const deleteBlockers = await this.getDeleteBlockers([operator.id]);
+    return Object.assign(operator, {
+      deleteBlockers: deleteBlockers.get(operator.id),
+    });
   }
 
   async findByCallSign(callSign: string): Promise<Operator | null> {
@@ -655,41 +675,81 @@ export class OperatorService {
     }));
   }
 
+  // Single source of the delete rules: used by delete() and by the responses
+  // that tell the UI why a record cannot be deleted.
+  private async getDeleteBlockers(
+    ids: string[],
+  ): Promise<Map<string, OperatorDeleteBlocker[]>> {
+    const blockers = new Map<string, OperatorDeleteBlocker[]>(
+      ids.map((id) => [id, []]),
+    );
+    if (ids.length === 0) {
+      return blockers;
+    }
+
+    type Row = { operatorId: string };
+    const [withUser, scheduled, managed, attended] = await Promise.all([
+      this.operatorRepository
+        .createQueryBuilder('operator')
+        .select('operator.id', 'operatorId')
+        .where('operator.id IN (:...ids)', { ids })
+        .andWhere('operator.user IS NOT NULL')
+        .getRawMany<Row>(),
+      this.netSchedulerRepository
+        .createQueryBuilder('scheduler')
+        .select('DISTINCT scheduler.operatorId', 'operatorId')
+        .where('scheduler.operatorId IN (:...ids)', { ids })
+        .getRawMany<Row>(),
+      this.netRepository
+        .createQueryBuilder('net')
+        .select('DISTINCT net.operator', 'operatorId')
+        .where('net.operator IN (:...ids)', { ids })
+        .getRawMany<Row>(),
+      this.attendeeRepository
+        .createQueryBuilder('attendee')
+        .select('DISTINCT attendee.operator', 'operatorId')
+        .where('attendee.operator IN (:...ids)', { ids })
+        .getRawMany<Row>(),
+    ]);
+
+    const add = (rows: Row[], blocker: OperatorDeleteBlocker) =>
+      rows.forEach((row) => blockers.get(row.operatorId)?.push(blocker));
+    add(withUser, 'user');
+    add(scheduled, 'scheduler');
+    add(managed, 'managed');
+    add(attended, 'attended');
+
+    return blockers;
+  }
+
   async delete(id: string): Promise<void> {
     const operator = await this.operatorRepository.findOne({
       where: { id },
-      relations: { user: true, attendees: true },
     });
     if (!operator) {
       throw new NotFoundException(`${id} ile eşleşen bir kayıt bulunamadı`);
     }
 
-    const usedInScheduler = await this.netSchedulerRepository.count({
-      where: { operatorId: id },
-    });
-    if (usedInScheduler > 0) {
+    // Look up by operator.id, not the raw route param: the map is keyed by the
+    // ids the database returns (e.g. a UUID sent in upper case).
+    const blockers = (await this.getDeleteBlockers([operator.id])).get(
+      operator.id,
+    );
+
+    if (blockers.includes('scheduler')) {
       throw new BadRequestException('error.operatorUsedInScheduler');
     }
 
-    if (operator.user) {
-      throw new BadRequestException(
-        `${operator.callSign} için bir kullanıcı bulunduğu için silinemez`,
-      );
+    if (blockers.includes('user')) {
+      throw new BadRequestException('error.operatorHasUser');
     }
 
-    const managedNets = await this.netRepository.count({
-      where: { operator: { id } },
-    });
-    if (managedNets > 0) {
-      throw new BadRequestException(
-        `${operator.callSign} en az bir çevrim yönettiği için silinemez`,
-      );
+    if (blockers.includes('managed')) {
+      throw new BadRequestException('error.operatorManagedNets');
     }
 
-    if (operator.attendees.length > 0) {
-      throw new BadRequestException(
-        `${operator.callSign} en az bir çevrime katıldığı için silinemez`,
-      );
+    if (blockers.includes('attended')) {
+      throw new BadRequestException('error.operatorAttendedNets');
     }
 
     await this.operatorRepository.delete(id);
