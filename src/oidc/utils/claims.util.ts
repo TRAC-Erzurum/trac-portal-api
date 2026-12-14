@@ -27,7 +27,7 @@ export function isEmailVerified(user: Pick<User, 'providerId'>): boolean {
 /** Verified means an approved branch membership together with a call sign. */
 export function isVerifiedOperator(user: Pick<User, 'operator'>): boolean {
   const operator = user.operator;
-  if (!operator?.callSign) return false;
+  if (!operator?.callSign || operator.callSignVerified === false) return false;
   return (operator.branchMemberships ?? []).some(
     (m) => m.status === MembershipStatus.APPROVED,
   );

@@ -144,7 +144,12 @@ export class CertificateService implements OnModuleInit {
     const effectiveRole = await this.userService.getEffectiveRole(userId);
     if (effectiveRole === GlobalRole.SUPER_ADMIN) return true;
     if (net.operator?.user?.id === userId) return true;
-    if (attendee.operator?.user?.id === userId) return true;
+    if (
+      attendee.operator?.user?.id === userId &&
+      attendee.operator.callSignVerified
+    ) {
+      return true;
+    }
     if (
       await this.membershipService.canActAsBranchLeaderOnBranch(
         userId,

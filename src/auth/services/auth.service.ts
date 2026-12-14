@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  forwardRef,
   Inject,
   Injectable,
   Logger,
@@ -20,6 +21,7 @@ import {
   PendingSsoRegistration,
 } from '../types/auth.types';
 import { User } from '../../user/entities/user.entity';
+import { CallSignRequestService } from '../../call-sign/services/call-sign-request.service';
 import {
   AUTH_CLOCK,
   AuthClock,
@@ -78,6 +80,8 @@ export class AuthService {
     private readonly configService: ConfigService,
     private readonly eventEmitter: EventEmitter2,
     @Inject(AUTH_CLOCK) private readonly clock: AuthClock,
+    @Inject(forwardRef(() => CallSignRequestService))
+    private readonly callSignRequestService: CallSignRequestService,
   ) {}
 
   async validateOAuthUser(
@@ -193,6 +197,11 @@ export class AuthService {
     );
 
     await this.operatorService.linkToUser(operator.id, user.id);
+    await this.callSignRequestService.createRegistration(
+      operator.id,
+      user.id,
+      operator.callSign,
+    );
     await this.userService.syncRoleColumn(user.id);
 
     const hqBranch = await this.branchService.findHeadquarters();
@@ -422,6 +431,11 @@ export class AuthService {
         dto.email,
       );
 
+      await this.callSignRequestService.createRegistration(
+        operator.id,
+        user.id,
+        operator.callSign,
+      );
       await this.userService.syncRoleColumn(user.id);
 
       const hqBranch = await this.branchService.findHeadquarters();

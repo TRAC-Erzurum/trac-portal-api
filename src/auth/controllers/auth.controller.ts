@@ -43,6 +43,7 @@ import { MembershipService } from '../../branch/services/membership.service';
 import { BranchService } from '../../branch/services/branch.service';
 import { UserService } from '../../user/services/user.service';
 import { PortalOrBranchLeaderGuard } from '../../branch/guards/portal-or-branch-leader.guard';
+import { CallSignRequestService } from '../../call-sign/services/call-sign-request.service';
 
 interface RequestWithUser extends Request {
   user: AuthUser | PendingSsoRegistration | PendingGoogleLink;
@@ -57,6 +58,7 @@ export class AuthController {
     private userService: UserService,
     @Inject(CAPTCHA_SERVICE) private captchaService: CaptchaService,
     private configService: ConfigService,
+    private callSignRequestService: CallSignRequestService,
   ) {}
 
   private getCookieOptions(): CookieOptions {
@@ -345,11 +347,13 @@ export class AuthController {
   @Roles(GlobalRole.GUEST)
   async getAdminPendingRequestsCount(@Req() req: RequestWithUser) {
     const userId = (req.user as AuthUser).id;
-    const [membershipCount, passwordResetCount] = await Promise.all([
-      this.membershipService.getPendingRequestsCountForAdmin(userId),
-      this.authService.getPendingPasswordResetRequestsCount(),
-    ]);
-    return { total: membershipCount + passwordResetCount };
+    const [membershipCount, passwordResetCount, callSignCount] =
+      await Promise.all([
+        this.membershipService.getPendingRequestsCountForAdmin(userId),
+        this.authService.getPendingPasswordResetRequestsCount(),
+        this.callSignRequestService.countForApprover(userId),
+      ]);
+    return { total: membershipCount + passwordResetCount + callSignCount };
   }
 
   @Get('admin/pending-requests')
@@ -357,13 +361,16 @@ export class AuthController {
   @Roles(GlobalRole.GUEST)
   async getAdminPendingRequests(@Req() req: RequestWithUser) {
     const userId = (req.user as AuthUser).id;
-    const [membershipRequests, passwordResetRequests] = await Promise.all([
-      this.membershipService.getPendingRequestsForAdmin(userId),
-      this.authService.getPendingPasswordResetRequests(),
-    ]);
+    const [membershipRequests, passwordResetRequests, callSignRequests] =
+      await Promise.all([
+        this.membershipService.getPendingRequestsForAdmin(userId),
+        this.authService.getPendingPasswordResetRequests(),
+        this.callSignRequestService.listForApprover(userId),
+      ]);
     return {
       membershipRequests: membershipRequests.branches,
       passwordResetRequests,
+      callSignRequests,
     };
   }
 

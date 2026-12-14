@@ -36,6 +36,7 @@ import { MembershipStatus } from '../../branch/enums/membership-status.enum';
 import { hasCoordinates } from '../../qth/utils/coordinates.util';
 import { toMaidenhead } from '../../qth/utils/maidenhead.util';
 import { withCanonicalLocation } from '../../qth/utils/location.util';
+import { CallSignRequestService } from '../../call-sign/services/call-sign-request.service';
 
 @Injectable()
 export class UserService {
@@ -48,6 +49,8 @@ export class UserService {
     private readonly branchService: BranchService,
     @Inject(forwardRef(() => MembershipService))
     private readonly membershipService: MembershipService,
+    @Inject(forwardRef(() => CallSignRequestService))
+    private readonly callSignRequestService: CallSignRequestService,
   ) {}
 
   async findByEmail(email: string): Promise<User> {
@@ -371,6 +374,11 @@ export class UserService {
     );
 
     await this.operatorService.linkToUser(operator.id, userId);
+    await this.callSignRequestService.createRegistration(
+      operator.id,
+      userId,
+      operator.callSign,
+    );
 
     const hqBranch = await this.branchService.findHeadquarters();
     if (hqBranch) {

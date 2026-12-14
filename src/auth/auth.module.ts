@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -15,6 +15,7 @@ import { OperatorModule } from '../operator/operator.module';
 import { BranchModule } from '../branch/branch.module';
 import { PasswordResetRequest } from './entities/password-reset-request.entity';
 import { AUTH_CLOCK, AuthClock } from './auth.constants';
+import { CallSignModule } from '../call-sign/call-sign.module';
 
 @Module({
   imports: [
@@ -23,6 +24,7 @@ import { AUTH_CLOCK, AuthClock } from './auth.constants';
     UserModule,
     OperatorModule,
     BranchModule,
+    forwardRef(() => CallSignModule),
     PassportModule.register({
       defaultStrategy: 'jwt',
       session: true,

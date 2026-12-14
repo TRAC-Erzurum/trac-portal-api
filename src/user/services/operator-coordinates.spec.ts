@@ -31,6 +31,7 @@ describe('operator coordinate visibility', () => {
     { findCoordinates: async () => POINT } as never,
     null,
     null,
+    null,
   );
   const read = (user: AuthUser) => service.getOperatorOfUser(OWNER_ID, user);
 

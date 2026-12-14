@@ -758,7 +758,7 @@ export class MembershipService {
     });
   }
 
-  private async getAdminBranchIdsForUser(userId: string): Promise<string[]> {
+  async getAdminBranchIdsForUser(userId: string): Promise<string[]> {
     const operator = await this.operatorService.findByUserId(userId);
     if (!operator) {
       return [];

@@ -22,6 +22,7 @@ import { ActivityModule } from './activity/activity.module';
 import { AppController } from './app.controller';
 import { QthModule } from './qth/qth.module';
 import { BranchModule } from './branch/branch.module';
+import { CallSignModule } from './call-sign/call-sign.module';
 import { CommunicationChannelModule } from './communication-channel/communication-channel.module';
 import { NetSchedulerModule } from './net-scheduler/net-scheduler.module';
 import { CertificateTemplateModule } from './certificate-template/certificate-template.module';
@@ -69,6 +70,7 @@ import { PublishingModule } from './publishing/publishing.module';
     ActivityModule,
     QthModule,
     BranchModule,
+    CallSignModule,
     CommunicationChannelModule,
     NetSchedulerModule,
     CertificateTemplateModule,
