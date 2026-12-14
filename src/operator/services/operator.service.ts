@@ -510,11 +510,27 @@ export class OperatorService {
     }
     const trimOrNull = (v: string | null | undefined) =>
       (v ?? '').trim() || null;
-    // callSign is never written here: call sign changes go through the
-    // approval flow only, so it is stripped before the spread below.
-    const { callSign: _ignoredCallSign, ...fields } =
-      withCanonicalLocation(operatorData);
-    operatorData = fields;
+    // Only editable fields are applied. Identity, relations and other
+    // columns are never written through this path.
+    const EDITABLE_FIELDS = [
+      'fullName',
+      'city',
+      'district',
+      'country',
+      'prefix',
+      'suffix',
+      'gridSquare',
+      'latitude',
+      'longitude',
+      'dmrId',
+    ] as const;
+    const canonical = withCanonicalLocation(operatorData);
+    operatorData = Object.fromEntries(
+      EDITABLE_FIELDS.filter((key) => key in canonical).map((key) => [
+        key,
+        canonical[key],
+      ]),
+    );
     const updates: DeepPartial<Operator> = {
       ...operatorData,
       updatedBy: [...(operator.updatedBy || []), updatedBy],

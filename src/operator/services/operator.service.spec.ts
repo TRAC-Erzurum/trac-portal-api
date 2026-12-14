@@ -32,12 +32,19 @@ describe('OperatorService.update call sign guard', () => {
 
     const saved = await service.update(
       OPERATOR_ID,
-      { callSign: 'TA9XYZ', fullName: 'New Name' },
+      {
+        callSign: 'TA9XYZ',
+        fullName: 'New Name',
+        user: { id: 'other-user' },
+        callSignVerified: true,
+      } as never,
       'actor-id',
     );
 
     expect(saved.callSign).toBe('TA1ABC');
     expect(saved.fullName).toBe('New Name');
+    expect(saved.user).toBeUndefined();
+    expect(saved).not.toHaveProperty('callSignVerified');
     expect(operatorRepository.save).toHaveBeenCalledWith(
       expect.objectContaining({ callSign: 'TA1ABC', fullName: 'New Name' }),
     );
