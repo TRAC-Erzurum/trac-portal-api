@@ -419,6 +419,28 @@ export class CallSignRequestService {
         validTo: IsNull(),
       });
       await manager.delete(OperatorBranchMembership, { operatorId });
+
+      // Another unlinked operator with this call sign (created while the request
+      // was pending, for dates the registration period does not cover) would
+      // clash with the unlink below (UQ_operators_callSign_unlinked). Merge it
+      // into the rejected operator first, then unlink.
+      const duplicate = await this.transfer.findUnlinked(
+        manager,
+        locked.callSign,
+      );
+      if (duplicate) {
+        const rejected = await manager.findOneOrFail(Operator, {
+          where: { id: operatorId },
+        });
+        await this.transfer.transferRecords(
+          manager,
+          duplicate,
+          rejected,
+          { from: OPEN_START, to: null },
+          true,
+        );
+      }
+
       await manager.update(
         Operator,
         { id: operatorId },
