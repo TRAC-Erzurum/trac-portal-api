@@ -13,11 +13,13 @@ import { OperatorService } from './services/operator.service';
 import { controllers } from './controllers';
 import { BranchModule } from '../branch/branch.module';
 import { NetModule } from '../net/net.module';
+import { CallSignModule } from '../call-sign/call-sign.module';
 
 @Module({
   imports: [
     forwardRef(() => BranchModule),
     forwardRef(() => NetModule),
+    forwardRef(() => CallSignModule),
     TypeOrmModule.forFeature([
       Operator,
       OperatorCallSign,

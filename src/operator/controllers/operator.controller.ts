@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Inject,
   Param,
   Patch,
   Post,
@@ -14,7 +15,9 @@ import {
   UseGuards,
   DefaultValuePipe,
   ParseIntPipe,
+  forwardRef,
 } from '@nestjs/common';
+import { CallSignRequestService } from '../../call-sign/services/call-sign-request.service';
 import type { Response } from 'express';
 import { Operator } from '../entities/operator.entity';
 import { GlobalRole, BranchRole } from '../../auth/enums/role.enum';
@@ -43,7 +46,15 @@ export class OperatorController {
     private readonly excelParserService: ExcelParserService,
     private readonly membershipService: MembershipService,
     private readonly certificateService: CertificateService,
+    @Inject(forwardRef(() => CallSignRequestService))
+    private readonly callSignRequestService: CallSignRequestService,
   ) {}
+
+  @Get(':id/call-signs')
+  @Roles(BranchRole.VOLUNTEER)
+  getOperatorEndedCallSigns(@Param('id') id: string) {
+    return this.callSignRequestService.listEndedPeriods(id);
+  }
 
   @Get()
   @Roles(BranchRole.VOLUNTEER)

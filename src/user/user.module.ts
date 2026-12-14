@@ -7,6 +7,7 @@ import { OperatorBranchMembership } from '../branch/entities/operator-branch-mem
 import { OperatorModule } from '../operator/operator.module';
 import { BranchModule } from '../branch/branch.module';
 import { AuthModule } from '../auth/auth.module';
+import { CallSignModule } from '../call-sign/call-sign.module';
 
 @Module({
   imports: [
@@ -14,6 +15,7 @@ import { AuthModule } from '../auth/auth.module';
     forwardRef(() => OperatorModule),
     forwardRef(() => BranchModule),
     forwardRef(() => AuthModule),
+    forwardRef(() => CallSignModule),
   ],
   controllers: [UserController],
   providers: [UserService],
