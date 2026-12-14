@@ -1,16 +1,30 @@
 import {
   BadRequestException,
+  ConflictException,
+  Inject,
   Injectable,
   NotFoundException,
   forwardRef,
-  Inject,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, In, IsNull, Not, Repository } from 'typeorm';
+import {
+  DataSource,
+  EntityManager,
+  In,
+  IsNull,
+  Not,
+  Repository,
+} from 'typeorm';
 import { CallSignRequest } from '../entities/call-sign-request.entity';
 import { OperatorCallSign } from '../../operator/entities/operator-call-sign.entity';
 import { Operator } from '../../operator/entities/operator.entity';
+import {
+  CallSignPeriodRange,
+  periodsOverlap,
+  todayIstanbul,
+} from '../../operator/utils/call-sign-period.util';
 import { OperatorBranchMembership } from '../../branch/entities/operator-branch-membership.entity';
+import { BranchCallSign } from '../../branch/entities/branch-call-sign.entity';
 import { MembershipStatus } from '../../branch/enums/membership-status.enum';
 import { MembershipService } from '../../branch/services/membership.service';
 import { Attendee } from '../../net/entities/attendee.entity';
@@ -20,9 +34,17 @@ import { Equipment } from '../../inventory/entities/equipment.entity';
 import { UserService } from '../../user/services/user.service';
 import { GlobalRole } from '../../auth/enums/role.enum';
 import {
+  isValidCallSignFormat,
+  normalizePlainCallSign,
+} from '../../shared/utils/call-sign.util';
+import {
   CallSignRequestStatus,
   CallSignRequestType,
 } from '../enums/call-sign-request.enum';
+import { checkCallSignRequestDates } from '../utils/call-sign-request.util';
+import { CallSignTransferService } from './call-sign-transfer.service';
+import { CreateCallSignRequestDto } from '../dto/create-call-sign-request.dto';
+import { CallSignPreviewQueryDto } from '../dto/call-sign-preview-query.dto';
 
 export interface CallSignPeriodDto {
   callSign: string;
@@ -43,6 +65,7 @@ export interface CallSignRequestDto {
 }
 
 const REQUEST_LIST_LIMIT = 10;
+const OPEN_START = '0000-01-01';
 
 @Injectable()
 export class CallSignRequestService {
@@ -55,19 +78,14 @@ export class CallSignRequestService {
     private readonly operatorRepository: Repository<Operator>,
     @InjectRepository(OperatorBranchMembership)
     private readonly membershipRepository: Repository<OperatorBranchMembership>,
-    @InjectRepository(Attendee)
-    private readonly attendeeRepository: Repository<Attendee>,
-    @InjectRepository(Net)
-    private readonly netRepository: Repository<Net>,
-    @InjectRepository(NetScheduler)
-    private readonly netSchedulerRepository: Repository<NetScheduler>,
-    @InjectRepository(Equipment)
-    private readonly equipmentRepository: Repository<Equipment>,
+    @InjectRepository(BranchCallSign)
+    private readonly branchCallSignRepository: Repository<BranchCallSign>,
     private readonly dataSource: DataSource,
     @Inject(forwardRef(() => MembershipService))
     private readonly membershipService: MembershipService,
     @Inject(forwardRef(() => UserService))
     private readonly userService: UserService,
+    private readonly transfer: CallSignTransferService,
   ) {}
 
   /**
@@ -141,6 +159,115 @@ export class CallSignRequestService {
     return sortPeriods(periods).map(toPeriodDto);
   }
 
+  /** D16/D10 preview for the renewal or historical form (contract shape). */
+  async preview(userId: string, query: CallSignPreviewQueryDto) {
+    const operator = await this.requireOperator(userId);
+    const callSign = normalizePlainCallSign(query.callSign);
+    const to =
+      query.type === CallSignRequestType.HISTORICAL ? (query.to ?? null) : null;
+    const unlinked = await this.findUnlinked(callSign);
+
+    const dates = unlinked ? await this.recordDates(unlinked.id) : [];
+    const inRange = dates.filter((d) => inDateRange(d, query.from, to));
+    return {
+      recordCount: inRange.length,
+      firstDate: dates.length ? [...dates].sort()[0] : null,
+      lastDate: dates.length ? ([...dates].sort().pop() ?? null) : null,
+      conflict: await this.computeConflict(
+        callSign,
+        query.from,
+        to,
+        operator.id,
+      ),
+    };
+  }
+
+  /**
+   * Creates a renewal or historical request. Refused with a key when the call
+   * sign is not plain, belongs to a branch, is already the person's, the dates
+   * are wrong, or the person already has a pending request.
+   */
+  async create(
+    userId: string,
+    dto: CreateCallSignRequestDto,
+  ): Promise<CallSignRequestDto> {
+    const operator = await this.requireOperator(userId);
+    const callSign = normalizePlainCallSign(dto.callSign);
+    if (!isValidCallSignFormat(callSign, { allowSlashes: false })) {
+      throw new BadRequestException('error.callSignPlainOnly');
+    }
+    if (await this.branchCallSignRepository.exists({ where: { callSign } })) {
+      throw new BadRequestException('error.callSignUsedByBranch');
+    }
+
+    const periods = await this.periodRepository.find({
+      where: { operatorId: operator.id },
+    });
+    if (
+      operator.callSign === callSign ||
+      periods.some((p) => p.callSign === callSign)
+    ) {
+      throw new BadRequestException('error.callSignAlreadyOwned');
+    }
+    const pending = await this.requestRepository.exists({
+      where: { userId, status: CallSignRequestStatus.PENDING },
+    });
+    if (pending) {
+      throw new ConflictException('error.callSignRequestPending');
+    }
+
+    const isRenewal = dto.type === CallSignRequestType.RENEWAL;
+    const dates = isRenewal
+      ? {
+          oldValidTo: dto.oldValidTo,
+          newValidFrom: dto.newValidFrom,
+        }
+      : { validFrom: dto.validFrom, validTo: dto.validTo };
+    const error = checkCallSignRequestDates(
+      dto.type as CallSignRequestType.RENEWAL | CallSignRequestType.HISTORICAL,
+      dates,
+      {
+        today: todayIstanbul(),
+        current: periods.find((p) => p.validTo === null) ?? null,
+        ownHistorical: periods.filter((p) => p.validTo !== null),
+      },
+    );
+    if (error) {
+      throw new BadRequestException(error);
+    }
+
+    const saved = await this.requestRepository.save(
+      this.requestRepository.create({
+        type: dto.type,
+        status: CallSignRequestStatus.PENDING,
+        userId,
+        operatorId: operator.id,
+        callSign,
+        validFrom: isRenewal ? dto.newValidFrom : dto.validFrom,
+        validTo: isRenewal ? dto.oldValidTo : dto.validTo,
+      }),
+    );
+    return toRequestDto(saved);
+  }
+
+  /** Cancels the user's own pending renewal or historical request. */
+  async cancel(userId: string, id: string): Promise<CallSignRequestDto> {
+    const request = await this.requestRepository.findOne({
+      where: { id, userId },
+    });
+    if (
+      !request ||
+      request.status !== CallSignRequestStatus.PENDING ||
+      request.type === CallSignRequestType.REGISTRATION
+    ) {
+      throw new NotFoundException('error.notFound');
+    }
+    await this.requestRepository.update(request.id, {
+      status: CallSignRequestStatus.CANCELLED,
+    });
+    return toRequestDto(await this.requestRepository.findOneByOrFail({ id }));
+  }
+
   /** Requests the caller may see and decide on (D9), with list data. */
   async listForApprover(userId: string) {
     const requests = await this.scopedPendingRequests(userId);
@@ -151,25 +278,54 @@ export class CallSignRequestService {
     return (await this.scopedPendingRequests(userId)).length;
   }
 
-  /** Approve a request (registration only for now). */
+  /**
+   * Approve. Conflict is checked again inside the transaction, under the call
+   * sign locks (D11). A conflicting request can only be rejected.
+   */
   async approve(actorUserId: string, id: string): Promise<CallSignRequestDto> {
     const request = await this.findInScope(actorUserId, id);
     this.assertPending(request);
-    if (
-      request.type !== CallSignRequestType.REGISTRATION ||
-      !request.operatorId
-    ) {
-      throw new BadRequestException('error.callSignRequestNotPending');
+    if (!request.operatorId) {
+      throw new NotFoundException('error.notFound');
     }
     const operatorId = request.operatorId;
     const processedBy = await this.actorEmail(actorUserId);
 
     await this.dataSource.transaction(async (manager) => {
-      await manager.update(
-        Operator,
-        { id: operatorId },
-        { callSignVerified: true },
-      );
+      const person = await manager.findOneOrFail(Operator, {
+        where: { id: operatorId },
+      });
+
+      if (request.type === CallSignRequestType.REGISTRATION) {
+        await manager.update(
+          Operator,
+          { id: operatorId },
+          { callSignVerified: true },
+        );
+      } else {
+        await this.transfer.lockCallSigns(manager, [
+          request.callSign,
+          person.callSign,
+        ]);
+        const range = this.rangeOf(request);
+        if (
+          await this.computeConflict(
+            request.callSign,
+            range.from,
+            range.to,
+            operatorId,
+            manager,
+          )
+        ) {
+          throw new ConflictException('error.callSignRequestConflict');
+        }
+        if (request.type === CallSignRequestType.RENEWAL) {
+          await this.transfer.approveRenewal(manager, request, person);
+        } else {
+          await this.transfer.approveHistorical(manager, request, person);
+        }
+      }
+
       await manager.update(
         CallSignRequest,
         { id: request.id },
@@ -253,6 +409,63 @@ export class CallSignRequestService {
     return toRequestDto(await this.requestRepository.findOneByOrFail({ id }));
   }
 
+  /**
+   * D11: another operator has a period for the call sign that overlaps the
+   * range. A null `to` means open-ended.
+   */
+  async computeConflict(
+    callSign: string,
+    from: string,
+    to: string | null,
+    operatorId: string,
+    manager: EntityManager = this.dataSource.manager,
+  ): Promise<boolean> {
+    const periods = await manager.find(OperatorCallSign, {
+      where: { callSign, operatorId: Not(operatorId) },
+    });
+    const range: CallSignPeriodRange = { validFrom: from, validTo: to };
+    return periods.some((p) => periodsOverlap(range, p));
+  }
+
+  private rangeOf(request: CallSignRequest): {
+    from: string;
+    to: string | null;
+  } {
+    if (request.type === CallSignRequestType.RENEWAL) {
+      return { from: request.validFrom, to: null };
+    }
+    return { from: request.validFrom, to: request.validTo };
+  }
+
+  /** Reference days of all attendees and managed nets of an operator (D2). */
+  private async recordDates(operatorId: string): Promise<string[]> {
+    const rows: Array<{ d: string }> = await this.dataSource.query(
+      `SELECT ((COALESCE(n."startedAt" AT TIME ZONE 'UTC', n."scheduledAt", n."createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Europe/Istanbul')::date)::text AS d
+         FROM "attendees" a JOIN "nets" n ON n."id" = a."netId" WHERE a."operatorId" = $1
+       UNION ALL
+       SELECT ((COALESCE(n."startedAt" AT TIME ZONE 'UTC', n."scheduledAt", n."createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Europe/Istanbul')::date)::text AS d
+         FROM "nets" n WHERE n."operatorId" = $1`,
+      [operatorId],
+    );
+    return rows.map((r) => r.d);
+  }
+
+  private async findUnlinked(callSign: string): Promise<Operator | null> {
+    return this.operatorRepository
+      .createQueryBuilder('o')
+      .where('o.callSign = :callSign', { callSign })
+      .andWhere('o.userId IS NULL')
+      .getOne();
+  }
+
+  private async requireOperator(userId: string): Promise<Operator> {
+    const operator = await this.operatorRepository.findOne({
+      where: { user: { id: userId } },
+    });
+    if (!operator) throw new NotFoundException('error.notFound');
+    return operator;
+  }
+
   private async findInScope(
     actorUserId: string,
     id: string,
@@ -323,15 +536,35 @@ export class CallSignRequestService {
   }
 
   private async toAdminItem(request: CallSignRequest) {
-    const operatorId = request.operatorId;
-    const recordCount = operatorId
-      ? (await this.attendeeRepository.count({
-          where: { operator: { id: operatorId } },
-        })) +
-        (await this.netRepository.count({
-          where: { operator: { id: operatorId } },
-        }))
-      : 0;
+    const isRegistration = request.type === CallSignRequestType.REGISTRATION;
+    const dates = request.operatorId
+      ? await this.recordDates(request.operatorId)
+      : [];
+    let recordCount = dates.length;
+    let conflict = false;
+    let incomingDmrId: number | null = null;
+
+    if (!isRegistration) {
+      const range = this.rangeOf(request);
+      const unlinked = await this.findUnlinked(request.callSign);
+      const transferable = unlinked ? await this.recordDates(unlinked.id) : [];
+      recordCount = transferable.filter((d) =>
+        inDateRange(d, range.from, range.to),
+      ).length;
+      if (request.operatorId) {
+        conflict = await this.computeConflict(
+          request.callSign,
+          range.from,
+          range.to,
+          request.operatorId,
+        );
+      }
+      const personDmr = request.operator?.dmrId ?? null;
+      if (unlinked?.dmrId && personDmr && unlinked.dmrId !== personDmr) {
+        incomingDmrId = unlinked.dmrId;
+      }
+    }
+
     return {
       ...toRequestDto(request),
       user: {
@@ -341,8 +574,8 @@ export class CallSignRequestService {
       },
       currentCallSign: request.operator?.callSign ?? null,
       recordCount,
-      conflict: false,
-      incomingDmrId: null,
+      conflict,
+      incomingDmrId,
     };
   }
 
@@ -350,6 +583,15 @@ export class CallSignRequestService {
     const user = await this.userService.findOne(userId);
     return user.email;
   }
+}
+
+/** Inclusive range check on `YYYY-MM-DD` days. Null `to` is open-ended. */
+function inDateRange(
+  day: string,
+  from: string | null | undefined,
+  to: string | null,
+): boolean {
+  return (from ?? OPEN_START) <= day && (to === null || day <= to);
 }
 
 function sortPeriods(periods: OperatorCallSign[]): OperatorCallSign[] {

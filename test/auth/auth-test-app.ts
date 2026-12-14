@@ -30,6 +30,7 @@ import {
 } from '../../src/activity/events/activity.events';
 import { BranchService } from '../../src/branch/services/branch.service';
 import { MembershipService } from '../../src/branch/services/membership.service';
+import { CallSignRequestService } from '../../src/call-sign/services/call-sign-request.service';
 import { OperatorBranchMembership } from '../../src/branch/entities/operator-branch-membership.entity';
 import { OperatorService } from '../../src/operator/services/operator.service';
 import { HttpExceptionFilter } from '../../src/shared/filters/http-exception.filter';
@@ -143,6 +144,10 @@ export async function createAuthTestApp(): Promise<AuthTestApp> {
       },
       { provide: BranchService, useValue: {} },
       { provide: MembershipService, useValue: {} },
+      {
+        provide: CallSignRequestService,
+        useValue: { createRegistration: async () => undefined },
+      },
       { provide: APP_GUARD, useClass: ThrottlerGuard },
       { provide: APP_GUARD, useClass: JwtAuthGuard },
       { provide: APP_GUARD, useClass: RolesGuard },
