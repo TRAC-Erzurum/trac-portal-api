@@ -252,7 +252,8 @@ export class CertificateService implements OnModuleInit {
     const operatorCountry = attendee.country;
     const operatorCity = attendee.city;
     const operatorDistrict = attendee.district;
-    const netOperatorCallsign = net.operator?.callSign ?? '';
+    const netOperatorCallsign =
+      net.operatorCallSign ?? net.operator?.callSign ?? '';
     const netOperatorName = net.operator?.fullName ?? '';
     const branchName = net.branch?.name ?? '';
     const netName = net.name ?? '';
@@ -397,7 +398,7 @@ export class CertificateService implements OnModuleInit {
   private buildCertificatePdfBasename(net: Net, attendee: Attendee): string {
     const op = attendee.operator;
     const callsign =
-      op?.callSign ?? attendee.callSign ?? attendee.id.slice(0, 8);
+      attendee.callSign || op?.callSign || attendee.id.slice(0, 8);
     const netName = net.name ?? 'Cevrim';
     const stamp = this.resolveCertificateFilenameDateStamp(net, attendee);
     const a = this.sanitizeCertificateFilenameSegment(callsign, 'cagri');
@@ -577,7 +578,7 @@ export class CertificateService implements OnModuleInit {
         'net.id AS "netId"',
         'net.name AS "netName"',
         'net.endedAt AS "netDate"',
-        'operator.callSign AS "operatorCallSign"',
+        'operator.callSign AS "holderCallSign"',
       ])
       .orderBy('net.endedAt', 'DESC')
       .getRawMany<{
@@ -586,7 +587,7 @@ export class CertificateService implements OnModuleInit {
         netId: string;
         netName: string | null;
         netDate: string | Date | null;
-        operatorCallSign: string | null;
+        holderCallSign: string | null;
       }>();
 
     if (!certificates.length) {
@@ -594,7 +595,7 @@ export class CertificateService implements OnModuleInit {
     }
 
     const zipLabelSource =
-      certificates[0]?.operatorCallSign ??
+      certificates[0]?.holderCallSign ??
       certificates[0]?.attendeeCallSign ??
       operatorId;
     const zipName = `${this.sanitizeCertificateFilenameSegment(zipLabelSource, 'operator')}-certificates.zip`;

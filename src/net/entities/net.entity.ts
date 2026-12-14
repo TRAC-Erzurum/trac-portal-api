@@ -54,6 +54,10 @@ export class Net extends BaseEntity {
   })
   operator: Operator;
 
+  /** Net manager's call sign on the net's date (copied from the operator when it is set). */
+  @Column({ type: 'varchar', nullable: true })
+  operatorCallSign: string | null;
+
   @ManyToOne(() => Branch, {
     nullable: false,
   })

@@ -113,7 +113,9 @@ export class ReportShareService {
       name: net.name,
       startedAt: net.startedAt?.toISOString?.() ?? (net as any).startedAt,
       endedAt: net.endedAt?.toISOString?.() ?? (net as any).endedAt,
-      operator: { callSign: net.operator?.callSign ?? '' },
+      operator: {
+        callSign: net.operatorCallSign ?? net.operator?.callSign ?? '',
+      },
       branch: net.branch
         ? { name: net.branch.name, isHeadquarters: net.branch.isHeadquarters }
         : undefined,
