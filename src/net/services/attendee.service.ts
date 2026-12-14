@@ -18,6 +18,7 @@ import { Operator } from '../../operator/entities/operator.entity';
 import { PaginationDto } from '../../shared/dto/pagination.dto';
 import { QthService } from '../../qth/services/qth.service';
 import { withCanonicalLocation } from '../../qth/utils/location.util';
+import { netReferenceDate } from '../../operator/utils/call-sign-period.util';
 import {
   ActivityEvent,
   ACTIVITY_EVENT,
@@ -108,6 +109,7 @@ export class AttendeeService {
         district: (dto.district ?? '').trim() || undefined,
       },
       createdBy,
+      net,
     );
 
     // Manual add keeps the operator fallback for every empty field.
@@ -187,6 +189,7 @@ export class AttendeeService {
             district: location.district ?? undefined,
           },
           createdBy,
+          net,
         );
 
         await this.persistAttendee(
@@ -257,34 +260,27 @@ export class AttendeeService {
     return saved;
   }
 
+  /** A call sign is bound to the operator that held it on the net's date (D2). */
   private async getOrCreateOperator(
     dto: Partial<AttendeeDto>,
     createdBy: string,
-  ) {
-    let operator: Operator;
-    if (!dto.operatorId) {
-      const plainCallSign = extractPlainCallSign(dto.callSign ?? '');
-      const existingOperator =
-        await this.operatorService.findByCallSign(plainCallSign);
-      if (existingOperator) {
-        operator = existingOperator;
-      } else {
-        operator = await this.operatorService.create(
-          {
-            callSign: plainCallSign,
-            fullName: dto.name,
-            country: (dto.country ?? '').trim() || undefined,
-            city: (dto.city ?? '').trim() || undefined,
-            district: (dto.district ?? '').trim() || undefined,
-          },
-          createdBy,
-        );
-      }
-    } else {
-      operator = await this.operatorService.findOne(dto.operatorId);
+    net: Net,
+  ): Promise<Operator> {
+    if (dto.operatorId) {
+      return this.operatorService.findOne(dto.operatorId);
     }
-
-    return operator;
+    const plainCallSign = extractPlainCallSign(dto.callSign ?? '');
+    return this.operatorService.resolveForCallSign(
+      plainCallSign,
+      netReferenceDate(net),
+      {
+        fullName: dto.name,
+        country: (dto.country ?? '').trim() || undefined,
+        city: (dto.city ?? '').trim() || undefined,
+        district: (dto.district ?? '').trim() || undefined,
+      },
+      createdBy,
+    );
   }
 
   async getAttendees(netId: string, pagination: PaginationDto) {

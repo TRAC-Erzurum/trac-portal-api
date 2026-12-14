@@ -1,6 +1,7 @@
 import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Operator } from './entities/operator.entity';
+import { OperatorCallSign } from './entities/operator-call-sign.entity';
 import { Attendee } from '../net/entities/attendee.entity';
 import { Net } from '../net/entities/net.entity';
 import { Branch } from '../branch/entities/branch.entity';
@@ -19,6 +20,7 @@ import { NetModule } from '../net/net.module';
     forwardRef(() => NetModule),
     TypeOrmModule.forFeature([
       Operator,
+      OperatorCallSign,
       Attendee,
       Net,
       Branch,
