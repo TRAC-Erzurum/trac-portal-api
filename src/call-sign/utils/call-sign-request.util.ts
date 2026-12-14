@@ -19,12 +19,9 @@ export interface DateCheckContext {
   today: string;
   /** The person's current period (validTo null), or null when it has none. */
   current: CallSignPeriodRange | null;
-  /** The person's ended historical periods for the same call sign or any other. */
+  /** The person's ended periods (any call sign), checked for historical overlap. */
   ownHistorical?: CallSignPeriodRange[];
 }
-
-const OPEN_START = '0000-01-01';
-const OPEN_END = '9999-12-31';
 
 /**
  * D10 date rules. Returns the error key to raise, or null when the dates are
@@ -61,7 +58,7 @@ export function checkCallSignRequestDates(
   }
   const newRange = { validFrom: h.validFrom, validTo: h.validTo };
   for (const other of ctx.ownHistorical ?? []) {
-    if (sharesMoreThanOneDay(newRange, other)) {
+    if (overlapsBeyondTouch(newRange, other)) {
       return 'error.callSignPeriodOverlap';
     }
   }
@@ -69,17 +66,24 @@ export function checkCallSignRequestDates(
 }
 
 /**
- * Touching on exactly one day (the end of one range is the start of the other)
- * is allowed for a person's historical periods. Any longer overlap is not.
+ * True when two periods overlap other than by touching. Touching means one
+ * range's `validTo` equals the other's `validFrom`: then the shared day is
+ * that single day, and it is allowed. Any other overlap, including a one-day
+ * range inside another range, is not.
  */
-export function sharesMoreThanOneDay(
+export function overlapsBeyondTouch(
   a: CallSignPeriodRange,
   b: CallSignPeriodRange,
 ): boolean {
   if (!periodsOverlap(a, b)) return false;
-  const start = [a.validFrom ?? OPEN_START, b.validFrom ?? OPEN_START]
-    .sort()
-    .pop();
-  const end = [a.validTo ?? OPEN_END, b.validTo ?? OPEN_END].sort()[0];
-  return start < end;
+  const touching =
+    (a.validTo !== null && a.validTo === b.validFrom) ||
+    (b.validTo !== null && b.validTo === a.validFrom);
+  return !touching;
+}
+
+/** The calendar day after `YYYY-MM-DD`. */
+export function dayAfter(day: string): string {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
 }

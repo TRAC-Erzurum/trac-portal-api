@@ -163,8 +163,6 @@ export class CallSignTransferService {
       );
     }
 
-    await this.moveDmrId(manager, unlinked, person);
-
     const [{ count }] = await manager.query(
       `SELECT (
          (SELECT COUNT(*) FROM "attendees" WHERE "operatorId" = $1) +
@@ -176,6 +174,9 @@ export class CallSignTransferService {
       [unlinked.id],
     );
     if (count === 0) {
+      // The DMR ID moves only when the unlinked operator is gone in this
+      // transfer: otherwise its remaining records may belong to another holder.
+      await this.moveDmrId(manager, unlinked, person);
       await manager.delete(Operator, { id: unlinked.id });
     }
   }

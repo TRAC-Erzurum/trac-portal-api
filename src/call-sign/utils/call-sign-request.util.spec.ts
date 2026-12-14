@@ -64,6 +64,19 @@ describe('checkCallSignRequestDates (D10)', () => {
     ).toBeNull();
   });
 
+  it('refuses a one-day period inside another period', () => {
+    expect(
+      checkCallSignRequestDates(
+        historical,
+        { validFrom: '2012-01-01', validTo: '2012-01-01' },
+        {
+          ...ctx,
+          ownHistorical: [{ validFrom: '2010-01-01', validTo: '2014-01-01' }],
+        },
+      ),
+    ).toBe('error.callSignPeriodOverlap');
+  });
+
   it('refuses a historical period that overlaps another by two days', () => {
     expect(
       checkCallSignRequestDates(

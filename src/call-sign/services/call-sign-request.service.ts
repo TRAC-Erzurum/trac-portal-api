@@ -13,6 +13,7 @@ import {
   In,
   IsNull,
   Not,
+  QueryFailedError,
   Repository,
 } from 'typeorm';
 import { CallSignRequest } from '../entities/call-sign-request.entity';
@@ -41,7 +42,10 @@ import {
   CallSignRequestStatus,
   CallSignRequestType,
 } from '../enums/call-sign-request.enum';
-import { checkCallSignRequestDates } from '../utils/call-sign-request.util';
+import {
+  checkCallSignRequestDates,
+  dayAfter,
+} from '../utils/call-sign-request.util';
 import { CallSignTransferService } from './call-sign-transfer.service';
 import { CreateCallSignRequestDto } from '../dto/create-call-sign-request.dto';
 import { CallSignPreviewQueryDto } from '../dto/call-sign-preview-query.dto';
@@ -105,13 +109,26 @@ export class CallSignRequestService {
       );
 
       const existing = await manager.findOne(OperatorCallSign, {
-        where: { operatorId, callSign, validFrom: IsNull(), validTo: IsNull() },
+        where: { operatorId, callSign, validTo: IsNull() },
       });
-      if (!existing) {
+      // D4: periods of other operators for this call sign never overlap. An
+      // open period of another operator is refused by the linked unique index,
+      // so it is not expected here; no overlapping period is written then.
+      const others = await manager.find(OperatorCallSign, {
+        where: { callSign, operatorId: Not(operatorId) },
+      });
+      const hasOpenOther = others.some((p) => p.validTo === null);
+      if (!existing && !hasOpenOther) {
+        const closedEnds = others
+          .map((p) => p.validTo)
+          .filter((v): v is string => v !== null)
+          .sort();
         await manager.insert(OperatorCallSign, {
           operatorId,
           callSign,
-          validFrom: null,
+          validFrom: closedEnds.length
+            ? dayAfter(closedEnds[closedEnds.length - 1])
+            : null,
           validTo: null,
         });
       }
@@ -213,7 +230,7 @@ export class CallSignRequestService {
       where: { userId, status: CallSignRequestStatus.PENDING },
     });
     if (pending) {
-      throw new ConflictException('error.callSignRequestPending');
+      throw new BadRequestException('error.callSignRequestPending');
     }
 
     const isRenewal = dto.type === CallSignRequestType.RENEWAL;
@@ -236,34 +253,43 @@ export class CallSignRequestService {
       throw new BadRequestException(error);
     }
 
-    const saved = await this.requestRepository.save(
-      this.requestRepository.create({
-        type: dto.type,
-        status: CallSignRequestStatus.PENDING,
-        userId,
-        operatorId: operator.id,
-        callSign,
-        validFrom: isRenewal ? dto.newValidFrom : dto.validFrom,
-        validTo: isRenewal ? dto.oldValidTo : dto.validTo,
-      }),
-    );
-    return toRequestDto(saved);
+    try {
+      const saved = await this.requestRepository.save(
+        this.requestRepository.create({
+          type: dto.type,
+          status: CallSignRequestStatus.PENDING,
+          userId,
+          operatorId: operator.id,
+          callSign,
+          validFrom: isRenewal ? dto.newValidFrom : dto.validFrom,
+          validTo: isRenewal ? dto.oldValidTo : dto.validTo,
+        }),
+      );
+      return toRequestDto(saved);
+    } catch (err) {
+      // Two concurrent submits: the partial unique index keeps one pending row.
+      if (
+        err instanceof QueryFailedError &&
+        (err.driverError as { code?: string })?.code === '23505'
+      ) {
+        throw new BadRequestException('error.callSignRequestPending');
+      }
+      throw err;
+    }
   }
 
   /** Cancels the user's own pending renewal or historical request. */
   async cancel(userId: string, id: string): Promise<CallSignRequestDto> {
-    const request = await this.requestRepository.findOne({
-      where: { id, userId },
-    });
-    if (
-      !request ||
-      request.status !== CallSignRequestStatus.PENDING ||
-      request.type === CallSignRequestType.REGISTRATION
-    ) {
-      throw new NotFoundException('error.notFound');
-    }
-    await this.requestRepository.update(request.id, {
-      status: CallSignRequestStatus.CANCELLED,
+    await this.dataSource.transaction(async (manager) => {
+      const request = await this.lockPendingRequest(manager, id, userId);
+      if (!request || request.type === CallSignRequestType.REGISTRATION) {
+        throw new NotFoundException('error.notFound');
+      }
+      await manager.update(
+        CallSignRequest,
+        { id: request.id },
+        { status: CallSignRequestStatus.CANCELLED },
+      );
     });
     return toRequestDto(await this.requestRepository.findOneByOrFail({ id }));
   }
@@ -292,25 +318,35 @@ export class CallSignRequestService {
     const processedBy = await this.actorEmail(actorUserId);
 
     await this.dataSource.transaction(async (manager) => {
-      const person = await manager.findOneOrFail(Operator, {
-        where: { id: operatorId },
-      });
+      // The row lock serializes concurrent decisions on the same request.
+      const locked = await this.lockPendingRequest(manager, id);
+      if (!locked) {
+        throw new BadRequestException('error.callSignRequestNotPending');
+      }
 
-      if (request.type === CallSignRequestType.REGISTRATION) {
+      if (locked.type === CallSignRequestType.REGISTRATION) {
         await manager.update(
           Operator,
           { id: operatorId },
           { callSignVerified: true },
         );
       } else {
+        // Read the person after the request lock; lock the call signs it
+        // holds, then read again so the values used are current.
+        const before = await manager.findOneOrFail(Operator, {
+          where: { id: operatorId },
+        });
         await this.transfer.lockCallSigns(manager, [
-          request.callSign,
-          person.callSign,
+          locked.callSign,
+          before.callSign,
         ]);
-        const range = this.rangeOf(request);
+        const person = await manager.findOneOrFail(Operator, {
+          where: { id: operatorId },
+        });
+        const range = this.rangeOf(locked);
         if (
           await this.computeConflict(
-            request.callSign,
+            locked.callSign,
             range.from,
             range.to,
             operatorId,
@@ -319,16 +355,16 @@ export class CallSignRequestService {
         ) {
           throw new ConflictException('error.callSignRequestConflict');
         }
-        if (request.type === CallSignRequestType.RENEWAL) {
-          await this.transfer.approveRenewal(manager, request, person);
+        if (locked.type === CallSignRequestType.RENEWAL) {
+          await this.transfer.approveRenewal(manager, locked, person);
         } else {
-          await this.transfer.approveHistorical(manager, request, person);
+          await this.transfer.approveHistorical(manager, locked, person);
         }
       }
 
       await manager.update(
         CallSignRequest,
-        { id: request.id },
+        { id: locked.id },
         {
           status: CallSignRequestStatus.APPROVED,
           processedBy,
@@ -354,9 +390,13 @@ export class CallSignRequestService {
     const processedBy = await this.actorEmail(actorUserId);
 
     await this.dataSource.transaction(async (manager) => {
+      const locked = await this.lockPendingRequest(manager, id);
+      if (!locked) {
+        throw new BadRequestException('error.callSignRequestNotPending');
+      }
       await manager.update(
         CallSignRequest,
-        { id: request.id },
+        { id: locked.id },
         {
           status: CallSignRequestStatus.REJECTED,
           processedBy,
@@ -366,17 +406,16 @@ export class CallSignRequestService {
       );
 
       if (
-        request.type !== CallSignRequestType.REGISTRATION ||
-        !request.operatorId
+        locked.type !== CallSignRequestType.REGISTRATION ||
+        !locked.operatorId
       ) {
         return;
       }
-      const operatorId = request.operatorId;
+      const operatorId = locked.operatorId;
 
       await manager.delete(OperatorCallSign, {
         operatorId,
-        callSign: request.callSign,
-        validFrom: IsNull(),
+        callSign: locked.callSign,
         validTo: IsNull(),
       });
       await manager.delete(OperatorBranchMembership, { operatorId });
@@ -474,6 +513,25 @@ export class CallSignRequestService {
     if (!request) throw new NotFoundException('error.notFound');
     const visible = await this.filterInScope(actorUserId, [request]);
     if (visible.length === 0) throw new NotFoundException('error.notFound');
+    return request;
+  }
+
+  /**
+   * Locks the request row for the rest of the transaction. Returns it when it
+   * is still pending (and, when `userId` is given, owned by that user).
+   */
+  private async lockPendingRequest(
+    manager: EntityManager,
+    id: string,
+    userId?: string,
+  ): Promise<CallSignRequest | null> {
+    const request = await manager.findOne(CallSignRequest, {
+      where: userId ? { id, userId } : { id },
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (!request || request.status !== CallSignRequestStatus.PENDING) {
+      return null;
+    }
     return request;
   }
 

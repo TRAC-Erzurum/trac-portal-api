@@ -13,13 +13,22 @@ import {
  * `validTo` is the old call sign's end.
  */
 @Entity('call_sign_requests')
+@Index('UQ_call_sign_requests_userId_pending', ['userId'], {
+  unique: true,
+  where: `"status" = 'pending'`,
+})
 export class CallSignRequest extends BaseEntity {
-  @Column({ type: 'enum', enum: CallSignRequestType })
+  @Column({
+    type: 'enum',
+    enum: CallSignRequestType,
+    enumName: 'call_sign_request_type_enum',
+  })
   type: CallSignRequestType;
 
   @Column({
     type: 'enum',
     enum: CallSignRequestStatus,
+    enumName: 'call_sign_request_status_enum',
     default: CallSignRequestStatus.PENDING,
   })
   status: CallSignRequestStatus;

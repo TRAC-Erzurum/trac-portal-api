@@ -42,6 +42,10 @@ export class CreateCallSignRequests1797236405007 implements MigrationInterface {
     await queryRunner.query(
       `CREATE INDEX IF NOT EXISTS "IDX_call_sign_requests_userId" ON "call_sign_requests" ("userId")`,
     );
+    // At most one pending request per user: concurrent submits cannot both succeed.
+    await queryRunner.query(
+      `CREATE UNIQUE INDEX IF NOT EXISTS "UQ_call_sign_requests_userId_pending" ON "call_sign_requests" ("userId") WHERE "status" = 'pending'`,
+    );
 
     // Covers linked operators created after the periods migration ran and
     // before this one: each gets an open period for its current call sign.
@@ -57,6 +61,9 @@ export class CreateCallSignRequests1797236405007 implements MigrationInterface {
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {
+    await queryRunner.query(
+      `DROP INDEX IF EXISTS "UQ_call_sign_requests_userId_pending"`,
+    );
     await queryRunner.query(
       `DROP INDEX IF EXISTS "IDX_call_sign_requests_userId"`,
     );
