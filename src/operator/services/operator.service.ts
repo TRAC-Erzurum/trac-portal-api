@@ -510,25 +510,15 @@ export class OperatorService {
     }
     const trimOrNull = (v: string | null | undefined) =>
       (v ?? '').trim() || null;
-    operatorData = withCanonicalLocation(operatorData);
+    // callSign is never written here: call sign changes go through the
+    // approval flow only, so it is stripped before the spread below.
+    const { callSign: _ignoredCallSign, ...fields } =
+      withCanonicalLocation(operatorData);
+    operatorData = fields;
     const updates: DeepPartial<Operator> = {
       ...operatorData,
       updatedBy: [...(operator.updatedBy || []), updatedBy],
     };
-    if (operatorData.callSign !== undefined) {
-      const raw = (operatorData.callSign ?? '').trim();
-      if (!isValidCallSignFormat(raw, { allowSlashes: false })) {
-        throw new BadRequestException('error.callSignPlainOnly');
-      }
-      const newCallSign = normalizePlainCallSign(raw);
-      const usedByBranch = await this.branchCallSignRepository.count({
-        where: { callSign: newCallSign },
-      });
-      if (usedByBranch > 0) {
-        throw new ForbiddenException('error.callSignUsedByBranch');
-      }
-      updates.callSign = newCallSign;
-    }
     if (operatorData.fullName !== undefined) {
       updates.fullName = trimOrNull(operatorData.fullName);
     }

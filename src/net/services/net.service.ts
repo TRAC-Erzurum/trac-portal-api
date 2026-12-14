@@ -456,7 +456,7 @@ export class NetService {
 
     if (addOperatorAsAttendee && net.operator) {
       const existingAttendee = await this.attendeeRepository.findOne({
-        where: { callSign: net.operator.callSign, net: { id } },
+        where: { operator: { id: net.operator.id }, net: { id } },
       });
 
       if (!existingAttendee) {

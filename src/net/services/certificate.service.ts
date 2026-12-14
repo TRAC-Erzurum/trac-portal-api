@@ -25,7 +25,6 @@ import {
 import { UserService } from '../../user/services/user.service';
 import { MembershipService } from '../../branch/services/membership.service';
 import { GlobalRole } from '../../auth/enums/role.enum';
-import { extractPlainCallSign } from '../../shared/utils/call-sign.util';
 
 const fontkit = (fk as any).default ?? fk;
 const DEFAULT_ELEMENT_BOX_WIDTH = 40;
@@ -146,15 +145,6 @@ export class CertificateService implements OnModuleInit {
     if (effectiveRole === GlobalRole.SUPER_ADMIN) return true;
     if (net.operator?.user?.id === userId) return true;
     if (attendee.operator?.user?.id === userId) return true;
-    const attendeeCallSign = extractPlainCallSign(attendee.callSign ?? '');
-    const actorCallSign = extractPlainCallSign(userCallSign ?? '');
-    if (
-      attendeeCallSign &&
-      actorCallSign &&
-      attendeeCallSign === actorCallSign
-    ) {
-      return true;
-    }
     if (
       await this.membershipService.canActAsBranchLeaderOnBranch(
         userId,
