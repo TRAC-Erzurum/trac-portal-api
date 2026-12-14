@@ -582,25 +582,31 @@ export class OperatorService {
     }
     const trimOrNull = (v: string | null | undefined) =>
       (v ?? '').trim() || null;
-    operatorData = withCanonicalLocation(operatorData);
+    // Only editable fields are applied. Identity, relations and other
+    // columns are never written through this path.
+    const EDITABLE_FIELDS = [
+      'fullName',
+      'city',
+      'district',
+      'country',
+      'prefix',
+      'suffix',
+      'gridSquare',
+      'latitude',
+      'longitude',
+      'dmrId',
+    ] as const;
+    const canonical = withCanonicalLocation(operatorData);
+    operatorData = Object.fromEntries(
+      EDITABLE_FIELDS.filter((key) => key in canonical).map((key) => [
+        key,
+        canonical[key],
+      ]),
+    );
     const updates: DeepPartial<Operator> = {
       ...operatorData,
       updatedBy: [...(operator.updatedBy || []), updatedBy],
     };
-    if (operatorData.callSign !== undefined) {
-      const raw = (operatorData.callSign ?? '').trim();
-      if (!isValidCallSignFormat(raw, { allowSlashes: false })) {
-        throw new BadRequestException('error.callSignPlainOnly');
-      }
-      const newCallSign = normalizePlainCallSign(raw);
-      const usedByBranch = await this.branchCallSignRepository.count({
-        where: { callSign: newCallSign },
-      });
-      if (usedByBranch > 0) {
-        throw new ForbiddenException('error.callSignUsedByBranch');
-      }
-      updates.callSign = newCallSign;
-    }
     if (operatorData.fullName !== undefined) {
       updates.fullName = trimOrNull(operatorData.fullName);
     }
