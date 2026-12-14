@@ -393,8 +393,11 @@ export class NetService {
 
     // Update net fields
     net.name = updateNetDto.name;
+    const operatorChanged = net.operator?.id !== operator.id;
     net.operator = operator;
-    net.operatorCallSign = operator.callSign;
+    if (operatorChanged || !net.operatorCallSign) {
+      net.operatorCallSign = operator.callSign;
+    }
     if (updateNetDto.startedAt !== undefined) {
       net.startedAt = updateNetDto.startedAt;
     }
@@ -742,8 +745,11 @@ export class NetService {
     }
 
     const operator = await this.operatorService.findOne(operatorId);
+    const operatorChanged = net.operator?.id !== operator.id;
     net.operator = operator;
-    net.operatorCallSign = operator.callSign;
+    if (operatorChanged || !net.operatorCallSign) {
+      net.operatorCallSign = operator.callSign;
+    }
     net.updatedBy = [...(net.updatedBy || []), updatedBy];
     return this.netRepository.save(net);
   }

@@ -578,7 +578,7 @@ export class CertificateService implements OnModuleInit {
         'net.id AS "netId"',
         'net.name AS "netName"',
         'net.endedAt AS "netDate"',
-        'net."operatorCallSign" AS "operatorCallSign"',
+        'operator.callSign AS "holderCallSign"',
       ])
       .orderBy('net.endedAt', 'DESC')
       .getRawMany<{
@@ -587,7 +587,7 @@ export class CertificateService implements OnModuleInit {
         netId: string;
         netName: string | null;
         netDate: string | Date | null;
-        operatorCallSign: string | null;
+        holderCallSign: string | null;
       }>();
 
     if (!certificates.length) {
@@ -595,7 +595,7 @@ export class CertificateService implements OnModuleInit {
     }
 
     const zipLabelSource =
-      certificates[0]?.operatorCallSign ??
+      certificates[0]?.holderCallSign ??
       certificates[0]?.attendeeCallSign ??
       operatorId;
     const zipName = `${this.sanitizeCertificateFilenameSegment(zipLabelSource, 'operator')}-certificates.zip`;

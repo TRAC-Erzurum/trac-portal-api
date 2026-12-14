@@ -59,6 +59,7 @@ export interface HomeNet {
   durationMinutes: number | null;
   attendeeCount: number;
   certificateTemplateId: string | null;
+  operatorCallSign: string | null;
   branch: { id: string; name: string; isHeadquarters: boolean } | null;
   branchCallSign: { id: string; callSign: string } | null;
 }
@@ -622,6 +623,7 @@ export class DashboardService {
         attendeeCount:
           status === 'pending' ? 0 : attendeeCounts.get(net.id) || 0,
         certificateTemplateId: net.certificateTemplateId ?? null,
+        operatorCallSign: net.operatorCallSign ?? null,
         branch: net.branch
           ? {
               id: net.branch.id,
@@ -813,6 +815,7 @@ export class DashboardService {
           ])
           .where('net.startedAt IS NOT NULL')
           .andWhere('net.endedAt IS NOT NULL')
+          .andWhere('attendee.operatorId IS NOT NULL')
           .groupBy('operator.id')
           .addGroupBy('user.picture')
           .orderBy('value', 'DESC')
