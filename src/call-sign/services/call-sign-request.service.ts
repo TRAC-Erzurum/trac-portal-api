@@ -80,7 +80,11 @@ export class CallSignRequestService {
     callSign: string,
   ): Promise<void> {
     await this.dataSource.transaction(async (manager) => {
-      await manager.update(Operator, { id: operatorId }, { callSignVerified: false });
+      await manager.update(
+        Operator,
+        { id: operatorId },
+        { callSignVerified: false },
+      );
 
       const existing = await manager.findOne(OperatorCallSign, {
         where: { operatorId, callSign, validFrom: IsNull(), validTo: IsNull() },
@@ -151,19 +155,30 @@ export class CallSignRequestService {
   async approve(actorUserId: string, id: string): Promise<CallSignRequestDto> {
     const request = await this.findInScope(actorUserId, id);
     this.assertPending(request);
-    if (request.type !== CallSignRequestType.REGISTRATION || !request.operatorId) {
+    if (
+      request.type !== CallSignRequestType.REGISTRATION ||
+      !request.operatorId
+    ) {
       throw new BadRequestException('error.callSignRequestNotPending');
     }
     const operatorId = request.operatorId;
     const processedBy = await this.actorEmail(actorUserId);
 
     await this.dataSource.transaction(async (manager) => {
-      await manager.update(Operator, { id: operatorId }, { callSignVerified: true });
-      await manager.update(CallSignRequest, { id: request.id }, {
-        status: CallSignRequestStatus.APPROVED,
-        processedBy,
-        processedAt: new Date(),
-      });
+      await manager.update(
+        Operator,
+        { id: operatorId },
+        { callSignVerified: true },
+      );
+      await manager.update(
+        CallSignRequest,
+        { id: request.id },
+        {
+          status: CallSignRequestStatus.APPROVED,
+          processedBy,
+          processedAt: new Date(),
+        },
+      );
     });
     return toRequestDto(await this.requestRepository.findOneByOrFail({ id }));
   }
@@ -183,14 +198,21 @@ export class CallSignRequestService {
     const processedBy = await this.actorEmail(actorUserId);
 
     await this.dataSource.transaction(async (manager) => {
-      await manager.update(CallSignRequest, { id: request.id }, {
-        status: CallSignRequestStatus.REJECTED,
-        processedBy,
-        processedAt: new Date(),
-        rejectionReason: reason?.trim() || null,
-      });
+      await manager.update(
+        CallSignRequest,
+        { id: request.id },
+        {
+          status: CallSignRequestStatus.REJECTED,
+          processedBy,
+          processedAt: new Date(),
+          rejectionReason: reason?.trim() || null,
+        },
+      );
 
-      if (request.type !== CallSignRequestType.REGISTRATION || !request.operatorId) {
+      if (
+        request.type !== CallSignRequestType.REGISTRATION ||
+        !request.operatorId
+      ) {
         return;
       }
       const operatorId = request.operatorId;
@@ -202,14 +224,22 @@ export class CallSignRequestService {
         validTo: IsNull(),
       });
       await manager.delete(OperatorBranchMembership, { operatorId });
-      await manager.update(Operator, { id: operatorId }, {
-        user: null,
-        callSignVerified: true,
-      });
+      await manager.update(
+        Operator,
+        { id: operatorId },
+        {
+          user: null,
+          callSignVerified: true,
+        },
+      );
 
       const referenced =
-        (await manager.count(Attendee, { where: { operator: { id: operatorId } } })) +
-        (await manager.count(Net, { where: { operator: { id: operatorId } } })) +
+        (await manager.count(Attendee, {
+          where: { operator: { id: operatorId } },
+        })) +
+        (await manager.count(Net, {
+          where: { operator: { id: operatorId } },
+        })) +
         (await manager.count(NetScheduler, { where: { operatorId } })) +
         (await manager.count(Equipment, { where: { operatorId } }));
       if (referenced === 0) {
@@ -223,7 +253,10 @@ export class CallSignRequestService {
     return toRequestDto(await this.requestRepository.findOneByOrFail({ id }));
   }
 
-  private async findInScope(actorUserId: string, id: string): Promise<CallSignRequest> {
+  private async findInScope(
+    actorUserId: string,
+    id: string,
+  ): Promise<CallSignRequest> {
     const request = await this.requestRepository.findOne({ where: { id } });
     if (!request) throw new NotFoundException('error.notFound');
     const visible = await this.filterInScope(actorUserId, [request]);
@@ -237,7 +270,9 @@ export class CallSignRequestService {
     }
   }
 
-  private async scopedPendingRequests(userId: string): Promise<CallSignRequest[]> {
+  private async scopedPendingRequests(
+    userId: string,
+  ): Promise<CallSignRequest[]> {
     const pending = await this.requestRepository.find({
       where: { status: CallSignRequestStatus.PENDING },
       relations: { user: true, operator: true },

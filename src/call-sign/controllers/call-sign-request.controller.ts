@@ -19,7 +19,9 @@ import { RejectCallSignRequestDto } from '../dto/reject-call-sign-request.dto';
 @UseGuards(PortalOrBranchLeaderGuard)
 @Roles(GlobalRole.GUEST)
 export class CallSignRequestController {
-  constructor(private readonly callSignRequestService: CallSignRequestService) {}
+  constructor(
+    private readonly callSignRequestService: CallSignRequestService,
+  ) {}
 
   @Post(':id/approve')
   @HttpCode(200)

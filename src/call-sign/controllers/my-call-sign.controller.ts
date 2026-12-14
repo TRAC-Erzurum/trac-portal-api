@@ -9,7 +9,9 @@ import { ICurrentUser } from '../../user/types/user.types';
 @Controller('user/me')
 @Roles(GlobalRole.GUEST)
 export class MyCallSignController {
-  constructor(private readonly callSignRequestService: CallSignRequestService) {}
+  constructor(
+    private readonly callSignRequestService: CallSignRequestService,
+  ) {}
 
   @Get('call-signs')
   @AllowWithoutCallsign()
