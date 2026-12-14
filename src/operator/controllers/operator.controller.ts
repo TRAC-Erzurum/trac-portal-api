@@ -64,6 +64,7 @@ export class OperatorController {
     @Query('sortBy') sortBy?: 'managed' | 'attended' | 'default',
     @Query('limit', new DefaultValuePipe(10), ParseIntPipe) limit?: number,
     @Query('priorityBranchId') priorityBranchId?: string,
+    @Query('date') date?: string,
     @Req() req?: RequestWithUser,
   ): Promise<OperatorSearchResult[]> {
     return this.operatorService.search(
@@ -72,6 +73,7 @@ export class OperatorController {
       Math.min(limit, 50),
       priorityBranchId,
       req?.user?.id,
+      date,
     );
   }
 
