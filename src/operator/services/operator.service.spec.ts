@@ -17,6 +17,7 @@ function build(operator: Partial<Operator>) {
     unused as never,
     unused as never,
     unused as never,
+    unused as never,
   );
   return { service, operatorRepository };
 }
@@ -37,7 +38,7 @@ describe('OperatorService.update call sign guard', () => {
         fullName: 'New Name',
         user: { id: 'other-user' },
         callSignVerified: true,
-      } as never,
+      },
       'actor-id',
     );
 
