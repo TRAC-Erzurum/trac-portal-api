@@ -7,12 +7,14 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import {
   DeepPartial,
+  In,
   IsNull,
   Not,
   Repository,
   SelectQueryBuilder,
 } from 'typeorm';
 import { Operator } from '../entities/operator.entity';
+import { OperatorCallSign } from '../entities/operator-call-sign.entity';
 import { User } from '../../user/entities/user.entity';
 import { Attendee } from '../../net/entities/attendee.entity';
 import { Net } from '../../net/entities/net.entity';
@@ -33,9 +35,12 @@ import { OperatorQueryDto } from '../dto/operator-query.dto';
 import { OperatorDeleteBlocker } from '../types/operator-delete-blocker.type';
 import { resolveOperatorCoordinates } from '../../qth/utils/coordinates.util';
 import { withCanonicalLocation } from '../../qth/utils/location.util';
+import { parseCallSignDate } from '../utils/call-sign-period.util';
 
 export interface OperatorSearchResult extends Operator {
   isBranchMember: boolean;
+  /** Set on the one "did you mean" item: the former call sign that was typed (D16). */
+  matchedFormerCallSign?: string;
 }
 
 export interface OperatorStats {
@@ -84,6 +89,8 @@ export class OperatorService {
     private readonly membershipRepository: Repository<OperatorBranchMembership>,
     @InjectRepository(NetScheduler)
     private readonly netSchedulerRepository: Repository<NetScheduler>,
+    @InjectRepository(OperatorCallSign)
+    private readonly callSignRepository: Repository<OperatorCallSign>,
   ) {}
 
   // ── Relevance helpers ──────────────────────────────────────────────
@@ -413,11 +420,59 @@ export class OperatorService {
     });
   }
 
+  /** The linked operator with this call sign if any, else the unlinked one. */
   async findByCallSign(callSign: string): Promise<Operator | null> {
-    return this.operatorRepository.findOne({
-      where: { callSign: callSign.toUpperCase() },
+    const normalized = callSign.toUpperCase();
+    const linked = await this.operatorRepository.findOne({
+      where: { callSign: normalized, user: Not(IsNull()) },
       relations: { user: true },
     });
+    if (linked) {
+      return linked;
+    }
+    return this.operatorRepository.findOne({
+      where: { callSign: normalized, user: IsNull() },
+      relations: { user: true },
+    });
+  }
+
+  /**
+   * Binds a call sign entered for a record to the operator that held it on the
+   * record's date (D2). Then the unlinked operator, then a new unlinked one.
+   */
+  async resolveForCallSign(
+    callSign: string,
+    date: string,
+    defaults: DeepPartial<Operator>,
+    createdBy: string,
+  ): Promise<Operator> {
+    const period = await this.callSignRepository
+      .createQueryBuilder('period')
+      .innerJoinAndSelect('period.operator', 'operator')
+      .where('period.callSign = :callSign', { callSign })
+      .andWhere('(period.validFrom IS NULL OR period.validFrom <= :date)', {
+        date,
+      })
+      .andWhere('(period.validTo IS NULL OR period.validTo >= :date)', {
+        date,
+      })
+      .getOne();
+    if (period) {
+      return period.operator;
+    }
+
+    const unlinked = await this.operatorRepository.findOne({
+      where: { callSign, user: IsNull() },
+    });
+    if (unlinked) {
+      return unlinked;
+    }
+
+    const normalized = await this.normalizeNewCallSign(callSign);
+    const operator = this.operatorRepository.create(
+      this.toOperatorFields(defaults, normalized, createdBy),
+    );
+    return this.saveWithoutCoordinates(operator);
   }
 
   /**
@@ -446,11 +501,9 @@ export class OperatorService {
     return saved;
   }
 
-  async create(
-    operatorData: DeepPartial<Operator>,
-    createdBy: string,
-  ): Promise<Operator> {
-    const raw = (operatorData.callSign ?? '').trim();
+  /** Validates and normalizes a call sign for a new operator row. */
+  private async normalizeNewCallSign(value: string): Promise<string> {
+    const raw = (value ?? '').trim();
     if (!isValidCallSignFormat(raw, { allowSlashes: false })) {
       throw new BadRequestException('error.callSignPlainOnly');
     }
@@ -461,14 +514,17 @@ export class OperatorService {
     if (usedByBranch > 0) {
       throw new ForbiddenException('error.callSignUsedByBranch');
     }
-    const existingOperator = await this.operatorRepository.findOne({
-      where: { callSign },
-      relations: { user: true },
-    });
+    return callSign;
+  }
 
+  private toOperatorFields(
+    operatorData: DeepPartial<Operator>,
+    callSign: string,
+    createdBy: string,
+  ): DeepPartial<Operator> {
     const trimOptional = (v: string | null | undefined) =>
       (v ?? '').trim() || undefined;
-    const trimmed = {
+    return {
       ...operatorData,
       ...resolveOperatorCoordinates(operatorData),
       callSign,
@@ -479,14 +535,30 @@ export class OperatorService {
       createdBy,
       updatedBy: [],
     };
+  }
+
+  async create(
+    operatorData: DeepPartial<Operator>,
+    createdBy: string,
+  ): Promise<Operator> {
+    const callSign = await this.normalizeNewCallSign(
+      operatorData.callSign ?? '',
+    );
+    const linkedExists = await this.operatorRepository.exists({
+      where: { callSign, user: Not(IsNull()) },
+    });
+    if (linkedExists) {
+      throw new ForbiddenException('error.operatorAlreadyExists');
+    }
+    const existingOperator = await this.operatorRepository.findOne({
+      where: { callSign, user: IsNull() },
+    });
+
+    const trimmed = this.toOperatorFields(operatorData, callSign, createdBy);
 
     if (!existingOperator) {
       const operator = this.operatorRepository.create(trimmed);
       return this.saveWithoutCoordinates(operator);
-    }
-
-    if (existingOperator.user) {
-      throw new ForbiddenException('error.operatorAlreadyExists');
     }
 
     Object.assign(existingOperator, trimmed);
@@ -605,15 +677,36 @@ export class OperatorService {
 
     const batchSize = 100;
 
-    for (const operator of chunk(operators, batchSize)) {
+    for (const batch of chunk(operators, batchSize)) {
+      const taken = await this.takenCallSigns(batch.map((o) => o.callSign));
+      const rows = batch.filter((o) => !taken.has(o.callSign));
+      if (rows.length === 0) {
+        continue;
+      }
       await this.operatorRepository
         .createQueryBuilder()
         .insert()
         .into(Operator)
-        .values(operator)
+        .values(rows)
         .orIgnore()
         .execute();
     }
+  }
+
+  /** Call signs an import must not insert again: any operator's, or an active period's. */
+  private async takenCallSigns(callSigns: string[]): Promise<Set<string>> {
+    const [operators, periods] = await Promise.all([
+      this.operatorRepository.find({
+        where: { callSign: In(callSigns) },
+        select: { callSign: true },
+        loadEagerRelations: false,
+      }),
+      this.callSignRepository.find({
+        where: { callSign: In(callSigns), validTo: IsNull() },
+        select: { callSign: true },
+      }),
+    ]);
+    return new Set([...operators, ...periods].map((r) => r.callSign));
   }
 
   async search(
@@ -622,6 +715,7 @@ export class OperatorService {
     limit: number = 10,
     priorityBranchId?: string,
     userId?: string,
+    date?: string,
   ): Promise<OperatorSearchResult[]> {
     const searchTerm = normalizeTurkishSearchTerm(query);
 
@@ -698,10 +792,50 @@ export class OperatorService {
       branchMemberOperatorIds = new Set(memberships.map((m) => m.operatorId));
     }
 
-    return entities.map((op) => ({
+    const results: OperatorSearchResult[] = entities.map((op) => ({
       ...op,
       isBranchMember: branchMemberOperatorIds.has(op.id),
     }));
+
+    const exactCallSign = extractPlainCallSign(query);
+    const formerMatch = await this.findFormerCallSignMatch(
+      exactCallSign,
+      parseCallSignDate(date),
+    );
+    if (!formerMatch) {
+      return results;
+    }
+    return [
+      {
+        ...formerMatch,
+        isBranchMember: branchMemberOperatorIds.has(formerMatch.id),
+        matchedFormerCallSign: exactCallSign,
+      },
+      ...results.filter((r) => r.id !== formerMatch.id),
+    ].slice(0, limit);
+  }
+
+  /**
+   * The person whose ended period held exactly this call sign before `date`,
+   * and whose current call sign is different (D16).
+   */
+  private async findFormerCallSignMatch(
+    callSign: string,
+    date: string,
+  ): Promise<Operator | null> {
+    if (!callSign) {
+      return null;
+    }
+    const period = await this.callSignRepository
+      .createQueryBuilder('period')
+      .innerJoinAndSelect('period.operator', 'operator')
+      .leftJoinAndSelect('operator.user', 'user')
+      .where('period.callSign = :callSign', { callSign })
+      .andWhere('period.validTo IS NOT NULL')
+      .andWhere('period.validTo < :date', { date })
+      .andWhere('operator.callSign <> :callSign', { callSign })
+      .getOne();
+    return period?.operator ?? null;
   }
 
   // Single source of the delete rules: used by delete() and by the responses
