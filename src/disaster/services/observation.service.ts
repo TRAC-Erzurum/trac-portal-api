@@ -33,6 +33,8 @@ import {
 } from '../utils/observation-status';
 import { DisasterService } from './disaster.service';
 import { ObservationScoringService } from './observation-scoring.service';
+import { normalizeLocation } from '../../qth/utils/location.util';
+
 @Injectable()
 export class ObservationService {
   constructor(
@@ -258,6 +260,7 @@ export class ObservationService {
     let lat: number | null;
     let lng: number | null;
     let locationLabel: string | null;
+    let country: string | null;
     let province: string | null;
     let district: string | null;
     let parentObservationId: string | null = null;
@@ -281,6 +284,7 @@ export class ObservationService {
       lat = parent.lat;
       lng = parent.lng;
       locationLabel = parent.locationLabel;
+      country = parent.country;
       province = parent.province;
       district = parent.district;
 
@@ -307,8 +311,14 @@ export class ObservationService {
       lat = location.lat;
       lng = location.lng;
       locationLabel = location.locationLabel;
-      province = dto.province?.trim() || null;
-      district = dto.district?.trim() || null;
+      const place = normalizeLocation({
+        country: dto.country,
+        city: dto.city?.trim() || dto.province,
+        district: dto.district,
+      });
+      country = place.country;
+      province = place.city;
+      district = place.district;
     }
 
     // A link is only meaningful on a follow-up (already checked above).
@@ -330,6 +340,7 @@ export class ObservationService {
       lat,
       lng,
       locationLabel,
+      country,
       province,
       district,
       resourceKind: dto.resourceKind ?? null,

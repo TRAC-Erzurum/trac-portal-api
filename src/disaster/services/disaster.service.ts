@@ -14,7 +14,7 @@ import {
   ActivityType,
   EntityType,
 } from '../../activity/enums/activity-type.enum';
-import { Disaster } from '../entities/disaster.entity';
+import { Disaster, DisasterMetadata } from '../entities/disaster.entity';
 import { DisasterMembership } from '../entities/disaster-membership.entity';
 import { Observation } from '../entities/observation.entity';
 import { CreateDisasterDto } from '../dto/create-disaster.dto';
@@ -28,6 +28,31 @@ import {
   DisasterWithStats,
 } from '../types/disaster-stats.types';
 import { ObservationScoringService } from './observation-scoring.service';
+import { normalizeLocation } from '../../qth/utils/location.util';
+
+/** Canonical epicenter place names; metadata without them is left as sent. */
+function canonicalEpicenter(
+  metadata: DisasterMetadata | null | undefined,
+): DisasterMetadata | null {
+  if (
+    metadata?.epicenterCountry === undefined &&
+    metadata?.epicenterCity === undefined &&
+    metadata?.epicenterDistrict === undefined
+  ) {
+    return metadata ?? null;
+  }
+  const location = normalizeLocation({
+    country: metadata.epicenterCountry,
+    city: metadata.epicenterCity,
+    district: metadata.epicenterDistrict,
+  });
+  return {
+    ...metadata,
+    epicenterCountry: location.country ?? undefined,
+    epicenterCity: location.city ?? undefined,
+    epicenterDistrict: location.district ?? undefined,
+  };
+}
 
 @Injectable()
 export class DisasterService {
@@ -229,7 +254,7 @@ export class DisasterService {
     const disaster = this.disasterRepository.create({
       name: dto.name,
       type: dto.type,
-      metadata: dto.metadata ?? null,
+      metadata: canonicalEpicenter(dto.metadata),
       createdBy: actorEmail,
       updatedBy: [],
     });
@@ -273,7 +298,9 @@ export class DisasterService {
 
     if (dto.name !== undefined) disaster.name = dto.name;
     if (dto.type !== undefined) disaster.type = dto.type;
-    if (dto.metadata !== undefined) disaster.metadata = dto.metadata ?? null;
+    if (dto.metadata !== undefined) {
+      disaster.metadata = canonicalEpicenter(dto.metadata);
+    }
     disaster.updatedBy = [...(disaster.updatedBy || []), actorEmail];
 
     return this.disasterRepository.save(disaster);

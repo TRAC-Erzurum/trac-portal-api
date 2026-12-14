@@ -27,6 +27,18 @@ class DisasterMetadataDto implements DisasterMetadata {
   epicenterLng?: number;
 
   @IsOptional()
+  @IsString()
+  epicenterCountry?: string;
+
+  @IsOptional()
+  @IsString()
+  epicenterCity?: string;
+
+  @IsOptional()
+  @IsString()
+  epicenterDistrict?: string;
+
+  @IsOptional()
   @IsString({ each: true })
   affectedCities?: string[];
 }

@@ -36,6 +36,10 @@ export class UpdateBranchDto {
 
   @IsString()
   @IsOptional()
+  country?: string;
+
+  @IsString()
+  @IsOptional()
   city?: string;
 
   @IsString()

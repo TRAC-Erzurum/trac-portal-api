@@ -36,6 +36,10 @@ export class CreateBranchDto {
 
   @IsString()
   @IsOptional()
+  country?: string;
+
+  @IsString()
+  @IsOptional()
   city?: string;
 
   @IsString()

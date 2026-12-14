@@ -27,6 +27,9 @@ export class Branch extends BaseEntity {
   @Column({ nullable: true })
   email: string;
 
+  @Column({ type: 'varchar', nullable: true })
+  country: string | null;
+
   @Column({ nullable: true })
   city: string;
 

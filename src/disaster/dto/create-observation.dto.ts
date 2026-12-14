@@ -43,6 +43,16 @@ export class CreateObservationDto {
   /** Stored on roots only; children copy their parent's value. */
   @IsOptional()
   @IsString()
+  country?: string;
+
+  /** Input alias for `province` and wins over it; stored as `province`. */
+  @IsOptional()
+  @IsString()
+  city?: string;
+
+  /** Stored on roots only; children copy their parent's value. */
+  @IsOptional()
+  @IsString()
   province?: string;
 
   /** Stored on roots only; children copy their parent's value. */

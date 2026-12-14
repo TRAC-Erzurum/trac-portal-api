@@ -63,6 +63,14 @@ export class CreateCommunicationChannelDto {
 
   @IsString()
   @IsOptional()
+  country?: string;
+
+  @IsString()
+  @IsOptional()
+  city?: string;
+
+  @IsString()
+  @IsOptional()
   district?: string;
 
   @IsString()

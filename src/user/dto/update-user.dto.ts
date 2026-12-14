@@ -7,6 +7,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import { IsCoordinate } from '../../qth/dto/is-coordinate.decorator';
 
 class AddressDto {
   @IsString()
@@ -26,6 +27,16 @@ class AddressDto {
   @IsString()
   @IsOptional()
   district?: string;
+
+  @IsString()
+  @IsOptional()
+  country?: string;
+
+  @IsCoordinate()
+  latitude?: number | null;
+
+  @IsCoordinate()
+  longitude?: number | null;
 }
 
 class EmergencyContactDto {
