@@ -47,6 +47,9 @@ export class Observation extends BaseEntity {
   locationLabel: string | null;
 
   @Column({ type: 'varchar', nullable: true })
+  country: string | null;
+
+  @Column({ type: 'varchar', nullable: true })
   province: string | null;
 
   @Column({ type: 'varchar', nullable: true })

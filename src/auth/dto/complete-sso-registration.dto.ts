@@ -1,4 +1,5 @@
 import { IsString, IsNotEmpty, IsBoolean, IsOptional } from 'class-validator';
+import { IsCoordinate } from '../../qth/dto/is-coordinate.decorator';
 
 export class CompleteSsoRegistrationDto {
   @IsString()
@@ -28,4 +29,10 @@ export class CompleteSsoRegistrationDto {
   @IsString()
   @IsOptional()
   gridSquare?: string;
+
+  @IsCoordinate()
+  latitude?: number | null;
+
+  @IsCoordinate()
+  longitude?: number | null;
 }

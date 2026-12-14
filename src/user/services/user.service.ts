@@ -33,6 +33,9 @@ import { BranchService } from '../../branch/services/branch.service';
 import { MembershipService } from '../../branch/services/membership.service';
 import { OperatorBranchMembership } from '../../branch/entities/operator-branch-membership.entity';
 import { MembershipStatus } from '../../branch/enums/membership-status.enum';
+import { hasCoordinates } from '../../qth/utils/coordinates.util';
+import { toMaidenhead } from '../../qth/utils/maidenhead.util';
+import { withCanonicalLocation } from '../../qth/utils/location.util';
 
 @Injectable()
 export class UserService {
@@ -331,6 +334,26 @@ export class UserService {
     return this.userRepository.exists({ where: { id } });
   }
 
+  /** Operator coordinates are personal data: the owner and super_admin only. */
+  private canSeeCoordinates(
+    requester: AuthUser,
+    targetUserId: string,
+  ): boolean {
+    return (
+      requester?.id === targetUserId ||
+      requester?.role === GlobalRole.SUPER_ADMIN ||
+      requester?.globalRole === GlobalRole.SUPER_ADMIN
+    );
+  }
+
+  /** Call only for a requester who may see the coordinates. */
+  async attachCoordinates(operator: Operator): Promise<Operator> {
+    return Object.assign(
+      operator,
+      await this.operatorService.findCoordinates(operator.id),
+    );
+  }
+
   async createOperator(
     userId: string,
     operatorData: DeepPartial<Operator>,
@@ -342,7 +365,10 @@ export class UserService {
       throw new NotAcceptableException('User already has an operator');
     }
 
-    const operator = await this.operatorService.create(operatorData, createdBy);
+    const operator = await this.operatorService.create(
+      withCanonicalLocation(operatorData),
+      createdBy,
+    );
 
     await this.operatorService.linkToUser(operator.id, userId);
 
@@ -359,14 +385,23 @@ export class UserService {
 
     await this.syncRoleColumn(userId);
 
-    return this.findOne(userId);
+    const linked = await this.findOne(userId);
+    await this.attachCoordinates(linked.operator);
+    return linked;
   }
 
-  async getOperatorOfUser(userId: string): Promise<Operator> {
+  async getOperatorOfUser(
+    userId: string,
+    requester?: AuthUser,
+  ): Promise<Operator> {
     const user = await this.findOne(userId);
 
     if (!user.operator) {
       throw new NotFoundException('User does not have an operator');
+    }
+
+    if (this.canSeeCoordinates(requester, userId)) {
+      await this.attachCoordinates(user.operator);
     }
 
     return user.operator;
@@ -376,6 +411,7 @@ export class UserService {
     userId: string,
     operatorData: DeepPartial<Operator>,
     updatedBy: string,
+    requester?: AuthUser,
   ): Promise<User> {
     const user = await this.findOne(userId);
 
@@ -392,6 +428,10 @@ export class UserService {
     user.operator = updatedOperator;
     user.updatedBy = [...(user.updatedBy || []), updatedBy];
     await this.userRepository.save(user);
+
+    if (this.canSeeCoordinates(requester, userId)) {
+      await this.attachCoordinates(user.operator);
+    }
 
     return user;
   }
@@ -413,7 +453,14 @@ export class UserService {
     }
 
     if (dto.addresses !== undefined) {
-      fieldsToUpdate.addresses = dto.addresses;
+      fieldsToUpdate.addresses =
+        dto.addresses?.map((entry) => {
+          const address = withCanonicalLocation(entry);
+          if (hasCoordinates(address)) {
+            address.qth = toMaidenhead(address.latitude, address.longitude, 6);
+          }
+          return address;
+        }) ?? null;
     }
 
     if (dto.phoneNumbers !== undefined) {

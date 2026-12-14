@@ -13,6 +13,18 @@ import { CommunicationChannelType } from '../enums/communication-channel-type.en
 import { NetCommunicationChannel } from '../../net/entities/net-communication-channel.entity';
 import { Net } from '../../net/entities/net.entity';
 import { normalizeTurkishSearchTerm } from '../../shared/utils/turkish-search.util';
+import { withCanonicalLocation } from '../../qth/utils/location.util';
+
+/**
+ * Clients that predate the channel's own country and city send `district`
+ * alone; it is kept as sent.
+ */
+function canonicalChannelLocation<
+  T extends { country?: string; city?: string; district?: string },
+>(dto: T): T {
+  if (dto.country === undefined && dto.city === undefined) return dto;
+  return withCanonicalLocation(dto);
+}
 
 @Injectable()
 export class CommunicationChannelService {
@@ -27,6 +39,7 @@ export class CommunicationChannelService {
     dto: CreateCommunicationChannelDto,
     createdBy: string,
   ): Promise<BranchCommunicationChannel> {
+    dto = canonicalChannelLocation(dto);
     const communicationChannel = new BranchCommunicationChannel();
 
     communicationChannel.branchId = dto.branchId;
@@ -37,6 +50,8 @@ export class CommunicationChannelService {
     communicationChannel.isActive = dto.isActive ?? true;
 
     communicationChannel.location = dto.location;
+    communicationChannel.country = dto.country;
+    communicationChannel.city = dto.city;
     communicationChannel.district = dto.district;
     communicationChannel.latitude = dto.latitude;
     communicationChannel.longitude = dto.longitude;
@@ -273,6 +288,9 @@ export class CommunicationChannelService {
 
     if (dto.location !== undefined)
       communicationChannel.location = dto.location;
+    dto = canonicalChannelLocation(dto);
+    if (dto.country !== undefined) communicationChannel.country = dto.country;
+    if (dto.city !== undefined) communicationChannel.city = dto.city;
     if (dto.district !== undefined)
       communicationChannel.district = dto.district;
     if (dto.latitude !== undefined)

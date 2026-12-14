@@ -8,6 +8,7 @@ import {
   IsUUID,
   IsBoolean,
 } from 'class-validator';
+import { IsCoordinate } from '../../qth/dto/is-coordinate.decorator';
 
 export class RegisterDto {
   @IsEmail()
@@ -51,6 +52,12 @@ export class RegisterDto {
   @IsString()
   @IsOptional()
   gridSquare?: string;
+
+  @IsCoordinate()
+  latitude?: number | null;
+
+  @IsCoordinate()
+  longitude?: number | null;
 
   @IsString()
   @IsOptional()

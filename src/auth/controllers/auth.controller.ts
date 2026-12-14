@@ -189,6 +189,10 @@ export class AuthController {
   async checkAuth(@Req() req: RequestWithUser) {
     const authUser = req.user as AuthUser;
     const user = await this.userService.findOne(authUser.id);
+    // The session user's own record, so the personal coordinates are included.
+    if (user.operator) {
+      await this.userService.attachCoordinates(user.operator);
+    }
     const operator = user.operator
       ? {
           id: user.operator.id,
@@ -200,6 +204,8 @@ export class AuthController {
           city: user.operator.city ?? undefined,
           district: user.operator.district ?? undefined,
           gridSquare: user.operator.gridSquare ?? undefined,
+          latitude: user.operator.latitude ?? undefined,
+          longitude: user.operator.longitude ?? undefined,
         }
       : undefined;
     const branchMemberships =

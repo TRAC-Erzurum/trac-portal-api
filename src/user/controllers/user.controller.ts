@@ -79,12 +79,12 @@ export class UserController {
     @Body() dto: UpdateOperatorDto,
     @Req() req: RequestWithUser,
   ) {
-    return this.userService.updateOperator(user.id, dto, req.user.email);
+    return this.userService.updateOperator(user.id, dto, req.user.email, user);
   }
 
   @Get('operator')
   async getOperatorOfUser(@CurrentUser() user: ICurrentUser) {
-    return this.userService.getOperatorOfUser(user.id);
+    return this.userService.getOperatorOfUser(user.id, user);
   }
 
   @Patch()
@@ -206,8 +206,11 @@ export class UserController {
   @Get(':id/operator')
   @UseGuards(PortalOrBranchLeaderGuard)
   @Roles(GlobalRole.GUEST)
-  async getOperatorByUserId(@Param('id') id: string) {
-    return this.userService.getOperatorOfUser(id);
+  async getOperatorByUserId(
+    @Param('id') id: string,
+    @CurrentUser() user: ICurrentUser,
+  ) {
+    return this.userService.getOperatorOfUser(id, user);
   }
 
   @Patch(':id/operator')
@@ -217,8 +220,9 @@ export class UserController {
     @Param('id') id: string,
     @Body() dto: UpdateOperatorDto,
     @Req() req: RequestWithUser,
+    @CurrentUser() user: ICurrentUser,
   ) {
-    return this.userService.updateOperator(id, dto, req.user.email);
+    return this.userService.updateOperator(id, dto, req.user.email, user);
   }
 
   @Patch('me/current-branch')

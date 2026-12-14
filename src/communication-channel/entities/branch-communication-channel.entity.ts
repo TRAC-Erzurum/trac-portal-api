@@ -37,6 +37,13 @@ export class BranchCommunicationChannel extends BaseEntity {
   @Column({ nullable: true })
   district: string;
 
+  /** Where the station physically is; may differ from the branch city. */
+  @Column({ type: 'varchar', nullable: true })
+  country: string | null;
+
+  @Column({ type: 'varchar', nullable: true })
+  city: string | null;
+
   @Column({ nullable: true, type: 'decimal', precision: 10, scale: 7 })
   latitude: number;
 

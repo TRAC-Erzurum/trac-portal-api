@@ -31,6 +31,8 @@ import {
 } from '../../shared/utils/call-sign.util';
 import { OperatorQueryDto } from '../dto/operator-query.dto';
 import { OperatorDeleteBlocker } from '../types/operator-delete-blocker.type';
+import { resolveOperatorCoordinates } from '../../qth/utils/coordinates.util';
+import { withCanonicalLocation } from '../../qth/utils/location.util';
 
 export interface OperatorSearchResult extends Operator {
   isBranchMember: boolean;
@@ -418,6 +420,32 @@ export class OperatorService {
     });
   }
 
+  /**
+   * The only read of the personal coordinates. The caller decides who may see
+   * them.
+   */
+  async findCoordinates(
+    operatorId: string,
+  ): Promise<Pick<Operator, 'latitude' | 'longitude'>> {
+    const operator = await this.operatorRepository.findOne({
+      where: { id: operatorId },
+      select: { id: true, latitude: true, longitude: true },
+      loadEagerRelations: false,
+    });
+    return {
+      latitude: operator?.latitude ?? null,
+      longitude: operator?.longitude ?? null,
+    };
+  }
+
+  /** A saved entity must not echo the coordinates that were just written. */
+  private async saveWithoutCoordinates(operator: Operator): Promise<Operator> {
+    const saved = await this.operatorRepository.save(operator);
+    delete saved.latitude;
+    delete saved.longitude;
+    return saved;
+  }
+
   async create(
     operatorData: DeepPartial<Operator>,
     createdBy: string,
@@ -442,6 +470,7 @@ export class OperatorService {
       (v ?? '').trim() || undefined;
     const trimmed = {
       ...operatorData,
+      ...resolveOperatorCoordinates(operatorData),
       callSign,
       fullName: trimOptional(operatorData.fullName),
       city: trimOptional(operatorData.city),
@@ -453,7 +482,7 @@ export class OperatorService {
 
     if (!existingOperator) {
       const operator = this.operatorRepository.create(trimmed);
-      return this.operatorRepository.save(operator);
+      return this.saveWithoutCoordinates(operator);
     }
 
     if (existingOperator.user) {
@@ -461,7 +490,7 @@ export class OperatorService {
     }
 
     Object.assign(existingOperator, trimmed);
-    return this.operatorRepository.save(existingOperator);
+    return this.saveWithoutCoordinates(existingOperator);
   }
 
   async linkToUser(operatorId: string, userId: string): Promise<void> {
@@ -481,6 +510,7 @@ export class OperatorService {
     }
     const trimOrNull = (v: string | null | undefined) =>
       (v ?? '').trim() || null;
+    operatorData = withCanonicalLocation(operatorData);
     const updates: DeepPartial<Operator> = {
       ...operatorData,
       updatedBy: [...(operator.updatedBy || []), updatedBy],
@@ -511,9 +541,7 @@ export class OperatorService {
     if (operatorData.country !== undefined) {
       updates.country = trimOrNull(operatorData.country);
     }
-    if (operatorData.gridSquare !== undefined) {
-      updates.gridSquare = trimOrNull(operatorData.gridSquare);
-    }
+    Object.assign(updates, resolveOperatorCoordinates(operatorData));
     if (operatorData.prefix !== undefined) {
       updates.prefix = trimOrNull(operatorData.prefix);
     }
@@ -525,7 +553,7 @@ export class OperatorService {
       updates.dmrId = raw === null || raw === '' ? null : Number(raw);
     }
     Object.assign(operator, updates);
-    return this.operatorRepository.save(operator);
+    return this.saveWithoutCoordinates(operator);
   }
 
   async import(
@@ -552,7 +580,8 @@ export class OperatorService {
         operator.district = (record.district ?? '').trim()
           ? toTitleCase((record.district ?? '').trim())
           : undefined;
-        operator.gridSquare = (record.gridSquare ?? '').trim() || undefined;
+        operator.gridSquare =
+          (record.gridSquare ?? '').trim().toUpperCase() || undefined;
         operator.fullName = (record.fullName ?? '').trim()
           ? toTitleCase((record.fullName ?? '').trim())
           : undefined;

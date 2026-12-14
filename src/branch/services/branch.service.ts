@@ -23,6 +23,10 @@ import {
   isValidCallSignFormat,
   normalizePlainCallSign,
 } from '../../shared/utils/call-sign.util';
+import {
+  normalizeLocation,
+  withCanonicalLocation,
+} from '../../qth/utils/location.util';
 
 @Injectable()
 export class BranchService {
@@ -97,7 +101,12 @@ export class BranchService {
     const branch = new Branch();
     branch.name = dto.name;
     branch.type = dto.type;
-    branch.city = dto.city;
+    const location = normalizeLocation({
+      country: dto.country,
+      city: dto.city,
+    });
+    branch.country = location.country;
+    branch.city = location.city;
     branch.address = dto.address;
     branch.phone = dto.phone;
     branch.email = dto.email;
@@ -303,8 +312,15 @@ export class BranchService {
     if (dto.email !== undefined) {
       branch.email = dto.email;
     }
-    if (dto.city !== undefined) {
-      branch.city = dto.city;
+    const location = withCanonicalLocation({
+      country: dto.country,
+      city: dto.city,
+    });
+    if (location.country !== undefined) {
+      branch.country = location.country;
+    }
+    if (location.city !== undefined) {
+      branch.city = location.city;
     }
 
     // Handle callSign updates if provided

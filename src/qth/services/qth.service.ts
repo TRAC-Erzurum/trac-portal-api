@@ -1,10 +1,20 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { Country } from '../entities/country.entity';
 import { City } from '../entities/city.entity';
 import * as _ from 'lodash';
 import * as cities from '../repository/cities.json';
 import * as countries from '../repository/countries.json';
 import { toTitleCase } from '../../shared/utils/string.utils';
+import {
+  LocationInput,
+  normalizeLocation,
+  NormalizedLocation,
+} from '../utils/location.util';
+import {
+  NominatimReverse,
+  PlaceResult,
+  toPlaceResult,
+} from '../utils/place.util';
 
 const OPENTOPODATA_URL = 'https://api.opentopodata.org/v1/aster30m';
 const NOMINATIM_URL = 'https://nominatim.openstreetmap.org/reverse';
@@ -19,6 +29,23 @@ const searchCache = new Map<
   string,
   Array<{ lat: number; lng: number; displayName: string; type: string }>
 >();
+
+/** Nominatim usage policy: at most one request per second for the whole app. */
+const NOMINATIM_INTERVAL_MS = 1100;
+const NOMINATIM_TIMEOUT_MS = 8000;
+const NOMINATIM_MAX_QUEUE_WAIT_MS = 8000;
+const REVERSE_CACHE_MAX = 5000;
+
+/** Reverse geocode answers by rounded point; null means "no address". */
+const reverseCache = new Map<string, NominatimReverse | null>();
+
+/** The process-wide serial queue in front of Nominatim. */
+let nominatimTail: Promise<void> = Promise.resolve();
+let nominatimWaiting = 0;
+let nominatimLastStart = -Infinity;
+
+const sleep = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
  * Turkey bounding box for Nominatim viewbox bias.
@@ -85,13 +112,7 @@ export class QthService {
     const viewboxParam = isTurkey ? `&viewbox=${TURKEY_VIEWBOX}&bounded=0` : '';
     const url = `${NOMINATIM_SEARCH_URL}?q=${encodeURIComponent(districtFirst)}&format=json&limit=1${viewboxParam}`;
     try {
-      const res = await fetch(url, {
-        headers: {
-          Accept: 'application/json',
-          'Accept-Language': 'tr,en',
-          'User-Agent': 'TRAC-Portal/1.0',
-        },
-      });
+      const res = await this.nominatimFetch(url);
       if (!res.ok) {
         geocodeCache.set(cacheKey, null);
         return null;
@@ -112,7 +133,7 @@ export class QthService {
       geocodeCache.set(cacheKey, result);
       return result;
     } catch {
-      geocodeCache.set(cacheKey, null);
+      // Not cached: a busy queue or a timeout says nothing about the place.
       return null;
     }
   }
@@ -135,13 +156,7 @@ export class QthService {
     if (country) params.set('country', country.trim());
     const url = `${NOMINATIM_SEARCH_URL}?${params.toString()}`;
     try {
-      const res = await fetch(url, {
-        headers: {
-          Accept: 'application/json',
-          'Accept-Language': 'tr,en',
-          'User-Agent': 'TRAC-Portal/1.0',
-        },
-      });
+      const res = await this.nominatimFetch(url);
       if (!res.ok) return null;
       const data = (await res.json()) as Array<{ lat: string; lon: string }>;
       const first = data?.[0];
@@ -207,14 +222,19 @@ export class QthService {
     // 1) Photon — excellent fuzzy/partial matching
     let results = await this.photonSearch(query, limit);
 
-    // 2) Nominatim fallback (Turkey-biased)
-    if (results.length === 0) {
-      results = await this.nominatimSearch(query, limit);
-    }
+    try {
+      // 2) Nominatim fallback (Turkey-biased)
+      if (results.length === 0) {
+        results = await this.nominatimSearch(query, limit);
+      }
 
-    // 3) Nominatim without country restriction
-    if (results.length === 0) {
-      results = await this.nominatimSearch(query, limit, false);
+      // 3) Nominatim without country restriction
+      if (results.length === 0) {
+        results = await this.nominatimSearch(query, limit, false);
+      }
+    } catch {
+      // Not cached, so the next search asks again.
+      return [];
     }
 
     searchCache.set(cacheKey, results);
@@ -310,58 +330,131 @@ export class QthService {
       params.set('bounded', '0');
     }
     const url = `${NOMINATIM_SEARCH_URL}?${params.toString()}`;
-    try {
-      const res = await fetch(url, {
-        headers: {
-          Accept: 'application/json',
-          'Accept-Language': 'tr,en',
-          'User-Agent': 'TRAC-Portal/1.0',
-        },
-      });
-      if (!res.ok) return [];
-      const data = (await res.json()) as Array<{
-        lat: string;
-        lon: string;
-        display_name: string;
-        type: string;
-      }>;
-      return (data ?? [])
-        .filter((d) => d.lat && d.lon)
-        .map((d) => ({
-          lat: Number(d.lat),
-          lng: Number(d.lon),
-          displayName: d.display_name ?? '',
-          type: d.type ?? '',
-        }))
-        .filter((d) => Number.isFinite(d.lat) && Number.isFinite(d.lng));
-    } catch {
-      return [];
-    }
+    const res = await this.nominatimFetch(url);
+    if (!res.ok) return [];
+    const data = (await res.json()) as Array<{
+      lat: string;
+      lon: string;
+      display_name: string;
+      type: string;
+    }>;
+    return (data ?? [])
+      .filter((d) => d.lat && d.lon)
+      .map((d) => ({
+        lat: Number(d.lat),
+        lng: Number(d.lon),
+        displayName: d.display_name ?? '',
+        type: d.type ?? '',
+      }))
+      .filter((d) => Number.isFinite(d.lat) && Number.isFinite(d.lng));
   }
 
+  /**
+   * The only way out to Nominatim: one request at a time, starts at least
+   * 1.1 s apart, each with a timeout. Rejects a request that would wait, or
+   * has waited, more than 8 s for its turn.
+   */
+  private nominatimFetch(url: string): Promise<Response> {
+    const busy = () => new Error('Nominatim queue is busy');
+    const nextStartIn = Math.max(
+      0,
+      nominatimLastStart + NOMINATIM_INTERVAL_MS - performance.now(),
+    );
+    if (
+      nextStartIn + nominatimWaiting * NOMINATIM_INTERVAL_MS >
+      NOMINATIM_MAX_QUEUE_WAIT_MS
+    ) {
+      return Promise.reject(busy());
+    }
+    nominatimWaiting++;
+
+    return new Promise<Response>((resolve, reject) => {
+      let waiting = true;
+      const leaveQueue = () => {
+        waiting = false;
+        nominatimWaiting--;
+      };
+      const timer = setTimeout(() => {
+        leaveQueue();
+        reject(busy());
+      }, NOMINATIM_MAX_QUEUE_WAIT_MS);
+
+      nominatimTail = nominatimTail.then(async () => {
+        // A timer can fire slightly early, so check the clock again.
+        while (waiting) {
+          const delay =
+            nominatimLastStart + NOMINATIM_INTERVAL_MS - performance.now();
+          if (delay <= 0) break;
+          await sleep(delay);
+        }
+        if (!waiting) return;
+        clearTimeout(timer);
+        leaveQueue();
+        nominatimLastStart = performance.now();
+        try {
+          resolve(
+            await fetch(url, {
+              headers: {
+                Accept: 'application/json',
+                'Accept-Language': 'tr,en',
+                'User-Agent': 'TRAC-Portal/1.0',
+              },
+              signal: AbortSignal.timeout(NOMINATIM_TIMEOUT_MS),
+            }),
+          );
+        } catch (error) {
+          reject(error as Error);
+        }
+      });
+    });
+  }
+
+  /** Cached Nominatim reverse lookup. Throws on failure; failures are not cached. */
+  private async reverseLookup(
+    lat: number,
+    lng: number,
+  ): Promise<NominatimReverse | null> {
+    const cacheKey = `${lat.toFixed(4)},${lng.toFixed(4)}`;
+    const cached = reverseCache.get(cacheKey);
+    if (cached !== undefined) return cached;
+
+    const url = `${NOMINATIM_URL}?lat=${lat}&lon=${lng}&format=jsonv2&addressdetails=1`;
+    const res = await this.nominatimFetch(url);
+    if (!res.ok) throw new Error(`Nominatim answered ${res.status}`);
+    const data = (await res.json()) as NominatimReverse & { error?: string };
+    const result = data?.error ? null : data;
+
+    if (reverseCache.size >= REVERSE_CACHE_MAX) {
+      reverseCache.delete(reverseCache.keys().next().value as string);
+    }
+    reverseCache.set(cacheKey, result);
+    return result;
+  }
+
+  /** @deprecated Use `getPlace`. Kept until the UI no longer calls /qth/reverse. */
   async getReverseGeocode(
     lat: number,
     lng: number,
-  ): Promise<{
-    address?: Record<string, string>;
-    display_name?: string;
-  } | null> {
-    const url = `${NOMINATIM_URL}?lat=${lat}&lon=${lng}&format=json&addressdetails=1`;
-    const res = await fetch(url, {
-      headers: {
-        Accept: 'application/json',
-        'Accept-Language': 'tr,en',
-        'User-Agent': 'TRAC-Portal/1.0',
-      },
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as {
-      address?: Record<string, string>;
-      display_name?: string;
-      error?: string;
-    };
-    if (data?.error) return null;
-    return data;
+  ): Promise<NominatimReverse | null> {
+    try {
+      return await this.reverseLookup(lat, lng);
+    } catch {
+      return null;
+    }
+  }
+
+  async getPlace(lat: number, lng: number): Promise<PlaceResult> {
+    let data: NominatimReverse | null;
+    try {
+      data = await this.reverseLookup(lat, lng);
+    } catch {
+      throw new ServiceUnavailableException('error.geocodeUnavailable');
+    }
+    return toPlaceResult(data);
+  }
+
+  normalizeLocation(input: LocationInput): NormalizedLocation {
+    return normalizeLocation(input);
   }
 
   async getElevation(lat: number, lng: number): Promise<number> {
@@ -382,10 +475,9 @@ export class QthService {
   }
 
   async getCountries(): Promise<Country[]> {
-    return _.chain(countries)
-      .map((country) => ({ name: country }))
-      .sortBy('name')
-      .value();
+    return countries
+      .map(({ name, iso2 }) => ({ name, iso2 }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'tr'));
   }
 
   async getCities(countryName: string): Promise<City[]> {

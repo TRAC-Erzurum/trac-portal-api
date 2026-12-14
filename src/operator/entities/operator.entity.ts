@@ -28,6 +28,13 @@ export class Operator extends BaseEntity {
   @Column({ nullable: true })
   gridSquare: string;
 
+  /** Personal data: never selected unless asked for (owner or super_admin). */
+  @Column({ type: 'double precision', nullable: true, select: false })
+  latitude: number | null;
+
+  @Column({ type: 'double precision', nullable: true, select: false })
+  longitude: number | null;
+
   @Column({ nullable: true })
   fullName: string;
 

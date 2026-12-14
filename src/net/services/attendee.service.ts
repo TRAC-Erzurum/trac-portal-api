@@ -17,6 +17,7 @@ import { OperatorService } from '../../operator/services/operator.service';
 import { Operator } from '../../operator/entities/operator.entity';
 import { PaginationDto } from '../../shared/dto/pagination.dto';
 import { QthService } from '../../qth/services/qth.service';
+import { withCanonicalLocation } from '../../qth/utils/location.util';
 import {
   ActivityEvent,
   ACTIVITY_EVENT,
@@ -96,6 +97,7 @@ export class AttendeeService {
       throw new ConflictException('Attendee already exists');
     }
 
+    dto = withCanonicalLocation(dto);
     const operator = await this.getOrCreateOperator(
       {
         ...dto,
@@ -312,6 +314,7 @@ export class AttendeeService {
       throw new NotFoundException('Attendee not found in this net');
     }
 
+    dto = withCanonicalLocation(dto);
     attendee.name =
       dto.name != null ? String(dto.name).trim() || null : attendee.name;
     if ('country' in dto) {

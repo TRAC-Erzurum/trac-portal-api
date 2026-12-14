@@ -50,6 +50,7 @@ import {
   isValidCallSignFormat,
   normalizePlainCallSign,
 } from '../../shared/utils/call-sign.util';
+import { normalizeLocation } from '../../qth/utils/location.util';
 
 const GOOGLE_LINK_PURPOSE = 'google-link';
 
@@ -161,16 +162,19 @@ export class AuthService {
       throw new BadRequestException('error.callSignPlainOnly');
     }
 
+    const location = normalizeLocation(dto);
     const operator = await this.operatorService.create(
       {
         callSign: normalizePlainCallSign(callSignRaw),
-        city: (dto.city ?? '').trim() || undefined,
-        country: (dto.country ?? '').trim() || undefined,
-        district: (dto.district ?? '').trim() || undefined,
+        city: location.city ?? undefined,
+        country: location.country ?? undefined,
+        district: location.district ?? undefined,
         fullName: (dto.fullName ?? '').trim() || undefined,
         gridSquare: (dto.gridSquare ?? '').trim()
           ? (dto.gridSquare ?? '').trim().toUpperCase()
           : undefined,
+        latitude: dto.latitude,
+        longitude: dto.longitude,
       },
       pending.email,
     );
@@ -371,16 +375,19 @@ export class AuthService {
         throw new BadRequestException('error.callSignPlainOnly');
       }
 
+      const location = normalizeLocation(dto);
       const operator = await this.operatorService.create(
         {
           callSign: normalizePlainCallSign(callSignRaw),
-          city: (dto.city ?? '').trim() || undefined,
-          country: (dto.country ?? '').trim() || undefined,
-          district: (dto.district ?? '').trim() || undefined,
+          city: location.city ?? undefined,
+          country: location.country ?? undefined,
+          district: location.district ?? undefined,
           fullName: (dto.fullName ?? '').trim() || undefined,
           gridSquare: (dto.gridSquare ?? '').trim()
             ? (dto.gridSquare ?? '').trim().toUpperCase()
             : undefined,
+          latitude: dto.latitude,
+          longitude: dto.longitude,
         },
         dto.email,
       );

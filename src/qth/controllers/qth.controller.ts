@@ -1,8 +1,15 @@
-import { Controller, Get, Param, Query } from '@nestjs/common';
+import {
+  BadRequestException,
+  Controller,
+  Get,
+  Param,
+  Query,
+} from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { City } from '../entities/city.entity';
 import { Country } from '../entities/country.entity';
 import { QthService } from '../services/qth.service';
+import { PlaceResult } from '../utils/place.util';
 import { Public } from '../../auth/decorators/public.decorator';
 
 @Controller('qth')
@@ -45,6 +52,21 @@ export class QthController {
   }
 
   @Public()
+  @Get('place')
+  @Throttle({ default: { limit: 400, ttl: 60000 } })
+  async getPlace(
+    @Query('lat') latStr: string,
+    @Query('lng') lngStr: string,
+  ): Promise<PlaceResult> {
+    const lat = latStr?.trim() ? Number(latStr) : NaN;
+    const lng = lngStr?.trim() ? Number(lngStr) : NaN;
+    if (!(Math.abs(lat) <= 90 && Math.abs(lng) <= 180)) {
+      throw new BadRequestException('error.invalidData');
+    }
+    return this.qthService.getPlace(lat, lng);
+  }
+
+  @Public()
   @Get('countries')
   async getCountries(): Promise<Country[]> {
     return this.qthService.getCountries();
@@ -56,6 +78,7 @@ export class QthController {
     return this.qthService.getCities(name);
   }
 
+  /** @deprecated Use `GET /qth/place`. */
   @Public()
   @Get('reverse')
   async getReverse(
