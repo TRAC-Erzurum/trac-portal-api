@@ -42,6 +42,18 @@ export class CreateCallSignRequests1797236405007 implements MigrationInterface {
     await queryRunner.query(
       `CREATE INDEX IF NOT EXISTS "IDX_call_sign_requests_userId" ON "call_sign_requests" ("userId")`,
     );
+
+    // Covers linked operators created after the periods migration ran and
+    // before this one: each gets an open period for its current call sign.
+    await queryRunner.query(`
+      INSERT INTO "operator_call_signs" ("operatorId", "callSign", "validFrom", "validTo")
+      SELECT o."id", o."callSign", NULL, NULL
+      FROM "operators" o
+      WHERE o."userId" IS NOT NULL
+        AND NOT EXISTS (
+          SELECT 1 FROM "operator_call_signs" c WHERE c."operatorId" = o."id"
+        )
+    `);
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {
