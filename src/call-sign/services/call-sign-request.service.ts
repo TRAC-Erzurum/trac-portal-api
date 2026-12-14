@@ -69,7 +69,7 @@ export interface CallSignRequestDto {
 }
 
 const REQUEST_LIST_LIMIT = 10;
-const OPEN_START = '0000-01-01';
+const OPEN_START = '0001-01-01';
 
 @Injectable()
 export class CallSignRequestService {
