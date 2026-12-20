@@ -18,6 +18,7 @@ import {
   ContestPeriod,
   isAlignedToPeriodStart,
   listPeriods,
+  pickCurrentPeriod,
   periodStatus,
 } from '../utils/contest-periods';
 import { CertificateTemplateService } from '../../certificate-template/certificate-template.service';
@@ -536,7 +537,7 @@ export class ContestService {
     const start = (pageNumber - 1) * pageSize;
     const data = filtered.slice(start, start + pageSize).map((contest) => {
       const entries = statusesOf(contest);
-      const current = entries[entries.length - 1] ?? null;
+      const current = pickCurrentPeriod(entries, now);
       return {
         id: contest.id,
         name: contest.name,
