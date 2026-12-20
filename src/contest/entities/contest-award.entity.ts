@@ -47,7 +47,7 @@ export class ContestAward extends BaseEntity {
   @Column({ type: 'varchar', nullable: false })
   serial: string;
 
-  @Column({ type: 'timestamp', nullable: false })
+  @Column({ type: 'timestamptz', nullable: false })
   issuedAt: Date;
 
   @ManyToOne(() => Contest, { nullable: false, onDelete: 'CASCADE' })

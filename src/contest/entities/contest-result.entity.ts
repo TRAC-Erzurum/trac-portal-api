@@ -19,13 +19,13 @@ export class ContestResult extends BaseEntity {
   @Column({ type: 'varchar', nullable: false })
   periodKey: string;
 
-  @Column({ type: 'timestamp', nullable: false })
+  @Column({ type: 'timestamptz', nullable: false })
   periodStart: Date;
 
-  @Column({ type: 'timestamp', nullable: false })
+  @Column({ type: 'timestamptz', nullable: false })
   periodEnd: Date;
 
-  @Column({ type: 'timestamp', nullable: false })
+  @Column({ type: 'timestamptz', nullable: false })
   finalizedAt: Date;
 
   @Column({ type: 'jsonb', nullable: false })
