@@ -39,6 +39,7 @@ function build(options: { role: EffectiveRole; leaderOfBranch: boolean }) {
     userService as never,
     membershipService as never,
     {} as never,
+    {} as never,
   );
 }
 

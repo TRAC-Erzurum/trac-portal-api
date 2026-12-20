@@ -31,6 +31,8 @@ import { FeedbackModule } from './feedback/feedback.module';
 import { DisasterModule } from './disaster/disaster.module';
 import { OidcModule } from './oidc/oidc.module';
 import { PublishingModule } from './publishing/publishing.module';
+import { LogbookModule } from './logbook/logbook.module';
+import { ContestModule } from './contest/contest.module';
 
 @Module({
   imports: [
@@ -80,6 +82,8 @@ import { PublishingModule } from './publishing/publishing.module';
     DisasterModule,
     OidcModule,
     PublishingModule,
+    LogbookModule,
+    ContestModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },

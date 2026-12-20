@@ -2,39 +2,24 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
-  OnModuleInit,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { readFileSync } from 'fs';
-import { join } from 'path';
 import { Readable } from 'stream';
 import { FileStorageService } from '../../shared/storage';
 import type { Response } from 'express';
 
 import { ZipArchive } from 'archiver';
-import * as fk from '@pdf-lib/fontkit';
-import { PDFDocument, rgb, RGB, type PDFFont } from 'pdf-lib';
 import { Net } from '../entities/net.entity';
 import { Attendee } from '../entities/attendee.entity';
 import type { CertificateTemplateElement } from '../../certificate-template/entities/certificate-template.entity';
-import {
-  CERTIFICATE_EMBEDDED_FONT_FILE,
-  getCertificateFontsDir,
-} from '../../certificate-template/certificate-fonts';
+import { CertificateRendererService } from '../../certificate-template/certificate-renderer.service';
 import { UserService } from '../../user/services/user.service';
 import { MembershipService } from '../../branch/services/membership.service';
 import { GlobalRole } from '../../auth/enums/role.enum';
 
-const fontkit = (fk as any).default ?? fk;
-const DEFAULT_ELEMENT_BOX_WIDTH = 40;
-const DEFAULT_ELEMENT_BOX_HEIGHT = 8;
-const DEFAULT_ELEMENT_TEXT_ALIGN: 'left' | 'center' | 'right' = 'left';
-
 @Injectable()
-export class CertificateService implements OnModuleInit {
-  private certificateFontBytes: Buffer;
-
+export class CertificateService {
   constructor(
     @InjectRepository(Net)
     private readonly netRepository: Repository<Net>,
@@ -43,14 +28,8 @@ export class CertificateService implements OnModuleInit {
     private readonly userService: UserService,
     private readonly membershipService: MembershipService,
     private readonly fileStorage: FileStorageService,
+    private readonly certificateRenderer: CertificateRendererService,
   ) {}
-
-  onModuleInit(): void {
-    const dir = getCertificateFontsDir();
-    this.certificateFontBytes = readFileSync(
-      join(dir, CERTIFICATE_EMBEDDED_FONT_FILE),
-    );
-  }
 
   /** Returns template imagePath, elements, and placeholders for a single attendee (for UI preview). */
   async getPreviewData(
@@ -204,7 +183,7 @@ export class CertificateService implements OnModuleInit {
       order,
       attendees.length,
     );
-    const pdfBuffer = await this.renderPdf(
+    const pdfBuffer = await this.certificateRenderer.renderPdf(
       net.certificateTemplate,
       placeholders,
     );
@@ -236,6 +215,7 @@ export class CertificateService implements OnModuleInit {
     const ddmmyy = netDate ? this.formatDdMmyy(netDate) : '';
     const orderStr = String(order).padStart(4, '0');
     const branchCallSign =
+      net.callSign ??
       net.branchCallSign?.callSign ??
       net.branch?.callSigns?.find((c) => c.isDefault)?.callSign ??
       '';
@@ -294,17 +274,6 @@ export class CertificateService implements OnModuleInit {
     const month = date.getMonth() + 1;
     const year = date.getFullYear();
     return `${String(day).padStart(2, '0')} ${String(month).padStart(2, '0')} ${year}`;
-  }
-
-  private parseColor(hexOrName: string): RGB {
-    const hex = hexOrName.replace(/^#/, '');
-    if (hex.length === 6) {
-      const r = parseInt(hex.slice(0, 2), 16) / 255;
-      const g = parseInt(hex.slice(2, 4), 16) / 255;
-      const b = parseInt(hex.slice(4, 6), 16) / 255;
-      return rgb(r, g, b);
-    }
-    return rgb(0, 0, 0);
   }
 
   private formatAttendeeJoinedTimestampForFilename(d: Date): string {
@@ -412,76 +381,6 @@ export class CertificateService implements OnModuleInit {
     return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(filenameUtf8)}`;
   }
 
-  /** Optional imageBytes avoids re-reading the same template file when generating many PDFs (e.g. download-all). */
-  private async renderPdf(
-    template: { imagePath: string; elements: CertificateTemplateElement[] },
-    placeholders: Record<string, string>,
-    imageBytes?: Buffer,
-  ): Promise<Buffer> {
-    const bytes =
-      imageBytes ?? (await this.fileStorage.getBytes(template.imagePath));
-    const pdfDoc = await PDFDocument.create();
-    pdfDoc.registerFontkit(fontkit);
-    const font: PDFFont = await pdfDoc.embedFont(this.certificateFontBytes, {
-      subset: false,
-    });
-
-    const isPng =
-      template.imagePath.toLowerCase().endsWith('.png') ||
-      template.imagePath.toLowerCase().includes('.png');
-    const image = isPng
-      ? await pdfDoc.embedPng(bytes)
-      : await pdfDoc.embedJpg(bytes);
-    const width = image.width;
-    const height = image.height;
-    const page = pdfDoc.addPage([width, height]);
-    page.drawImage(image, { x: 0, y: 0, width, height });
-
-    const REFERENCE_HEIGHT = 300;
-    for (const el of template.elements || []) {
-      const text =
-        el.type === 'placeholder' && el.placeholderKey
-          ? (placeholders[el.placeholderKey] ?? el.placeholderKey)
-          : el.type === 'static' && el.content
-            ? el.content
-            : '';
-      if (!text) continue;
-      const color = this.parseColor(el.color || '#000000');
-      const boxWidthPercent = el.boxWidth ?? DEFAULT_ELEMENT_BOX_WIDTH;
-      const boxHeightPercent = el.boxHeight ?? DEFAULT_ELEMENT_BOX_HEIGHT;
-      const textAlign = el.textAlign ?? DEFAULT_ELEMENT_TEXT_ALIGN;
-
-      // x,y box top-left (%); box size de yüzde olarak saklanır.
-      const boxX = (el.x / 100) * width;
-      const boxY = (el.y / 100) * height;
-      const boxWidthPx = (boxWidthPercent / 100) * width;
-      const boxHeightPx = (boxHeightPercent / 100) * height;
-
-      const fontSizePx = (el.fontSize || 12) * (height / REFERENCE_HEIGHT);
-      const textWidth = font.widthOfTextAtSize(text, fontSizePx);
-      const alignedX =
-        textAlign === 'center'
-          ? boxX + (boxWidthPx - textWidth) / 2
-          : textAlign === 'right'
-            ? boxX + boxWidthPx - textWidth
-            : boxX;
-      const xPdf = Math.max(boxX, alignedX);
-
-      // PDF alt-orijin koordinatı için box top-left anchor'ını baseline'a dönüştürüyoruz.
-      const yPdf = height - boxY - Math.min(fontSizePx, boxHeightPx);
-      page.drawText(text, {
-        x: xPdf,
-        y: yPdf,
-        size: fontSizePx,
-        font,
-        color,
-      });
-    }
-
-    const pdfBytes = await pdfDoc.save();
-    return Buffer.from(pdfBytes);
-  }
-
   async generateAllPdfs(
     netId: string,
     userId: string,
@@ -539,7 +438,7 @@ export class CertificateService implements OnModuleInit {
         i + 1,
         attendees.length,
       );
-      const pdf = await this.renderPdf(
+      const pdf = await this.certificateRenderer.renderPdf(
         net.certificateTemplate,
         placeholders,
         templateImageBytes,

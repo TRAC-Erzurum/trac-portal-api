@@ -1,0 +1,473 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { IsNull, Not, Repository } from 'typeorm';
+import { LogbookEntry } from '../entities/logbook-entry.entity';
+import { LogbookEntrySource } from '../enums/logbook-entry-source.enum';
+import { LogbookEntryStatus } from '../enums/logbook-entry-status.enum';
+import { Operator } from '../../operator/entities/operator.entity';
+import { Attendee } from '../../net/entities/attendee.entity';
+import { CreateLogbookEntryDto } from '../dto/create-logbook-entry.dto';
+import { UpdateLogbookEntryDto } from '../dto/update-logbook-entry.dto';
+import { LogbookQueryDto } from '../dto/logbook-query.dto';
+import { LogbookMatchingService } from './logbook-matching.service';
+import {
+  extractPlainCallSign,
+  isValidCallSignFormat,
+} from '../../shared/utils/call-sign.util';
+import { isValidBand, bandFromFrequency } from '../constants/adif-bands';
+import { normalizeMode } from '../utils/mode.util';
+import { parseAdif, adifDateTimeToUtc } from '../utils/adif-parser.util';
+
+const IMPORT_MAX_RECORDS = 5000;
+
+interface NormalizeInput {
+  stationCallSign?: string | null;
+  counterpartCallSign?: string | null;
+  qsoAt?: Date | null;
+  band?: string | null;
+  frequencyMhz?: number | null;
+  mode?: string | null;
+  submode?: string | null;
+  rstSent?: string | null;
+  rstRcvd?: string | null;
+  comment?: string | null;
+}
+
+const SKIP_TO_ERROR: Record<string, string> = {
+  missingField: 'error.invalidData',
+  invalidCallSign: 'error.callSignInvalid',
+  invalidDate: 'error.invalidData',
+  invalidBand: 'error.logbookBandRequired',
+  invalidMode: 'error.logbookInvalidMode',
+  stationMismatch: 'error.logbookStationMismatch',
+  selfQso: 'error.logbookSelfQso',
+  futureQso: 'error.logbookFutureQso',
+  duplicate: 'error.logbookDuplicate',
+};
+
+@Injectable()
+export class LogbookService {
+  constructor(
+    @InjectRepository(LogbookEntry)
+    private readonly entryRepository: Repository<LogbookEntry>,
+    @InjectRepository(Operator)
+    private readonly operatorRepository: Repository<Operator>,
+    @InjectRepository(Attendee)
+    private readonly attendeeRepository: Repository<Attendee>,
+    private readonly matchingService: LogbookMatchingService,
+  ) {}
+
+  async list(userId: string, query: LogbookQueryDto) {
+    const owner = await this.getOwner(userId);
+    const pageNumber = query.pageNumber ?? 1;
+    const pageSize = query.pageSize ?? 50;
+    const skip = (pageNumber - 1) * pageSize;
+    const take = skip + pageSize;
+    const from = query.from ? new Date(query.from) : null;
+    const to = query.to ? new Date(query.to) : null;
+
+    const entryQb = this.entryRepository
+      .createQueryBuilder('entry')
+      .where('entry.operatorId = :ownerId', { ownerId: owner.id });
+    this.applyEntryStatus(entryQb, query.status);
+    if (from) entryQb.andWhere('entry.qsoAt >= :from', { from });
+    if (to) entryQb.andWhere('entry.qsoAt <= :to', { to });
+
+    const entryTotalQb = entryQb.clone();
+    const entryTotal = await entryTotalQb.getCount();
+    const entries = await entryQb
+      .orderBy('entry.qsoAt', 'DESC')
+      .take(take)
+      .getMany();
+
+    // Çevrim records: attendees whose net has a call sign and no entry links.
+    const used = await this.entryRepository.find({
+      where: { operatorId: owner.id, attendeeId: Not(IsNull()) },
+      select: { attendeeId: true },
+    });
+    const usedIds = used.map((u) => u.attendeeId);
+
+    const netQb = this.attendeeRepository
+      .createQueryBuilder('attendee')
+      .innerJoinAndSelect('attendee.net', 'net')
+      .innerJoin('attendee.operator', 'operator')
+      .where('operator.id = :ownerId', { ownerId: owner.id })
+      .andWhere('net.callSign IS NOT NULL')
+      .andWhere('net.startedAt IS NOT NULL');
+    if (usedIds.length > 0) {
+      netQb.andWhere('attendee.id NOT IN (:...usedIds)', { usedIds });
+    }
+    if (query.status === 'UNCONFIRMED' || query.status === 'CONFIRMED') {
+      netQb.andWhere('1 = 0');
+    }
+    if (from) netQb.andWhere('net.startedAt >= :from', { from });
+    if (to) netQb.andWhere('net.startedAt <= :to', { to });
+
+    const netTotalQb = netQb.clone();
+    const netTotal = await netTotalQb.getCount();
+    const netRecords = await netQb
+      .orderBy('net.startedAt', 'DESC')
+      .take(take)
+      .getMany();
+
+    const items: Array<{ qsoAt: Date }> = [
+      ...entries.map((e) => this.mapEntry(e)),
+      ...netRecords.map((a) => this.mapNetRecord(a)),
+    ];
+    items.sort((a, b) => this.timeOf(b).getTime() - this.timeOf(a).getTime());
+
+    return {
+      data: items.slice(skip, skip + pageSize),
+      total: entryTotal + netTotal,
+    };
+  }
+
+  async create(
+    userId: string,
+    dto: CreateLogbookEntryDto,
+  ): Promise<LogbookEntry> {
+    const owner = await this.getOwner(userId);
+    const res = await this.normalizeInput(
+      owner,
+      this.fromCreateDto(dto),
+      LogbookEntrySource.MANUAL,
+    );
+    if (res.error) throw new BadRequestException(SKIP_TO_ERROR[res.error]);
+    const entry = res.entry;
+    await this.assertNotDuplicate(owner.id, entry);
+    entry.createdBy = userId;
+    entry.updatedBy = [];
+    const saved = await this.entryRepository.save(entry);
+    await this.matchingService.matchEntry(saved);
+    return this.entryRepository.findOne({
+      where: { id: saved.id },
+    });
+  }
+
+  async update(
+    userId: string,
+    id: string,
+    dto: UpdateLogbookEntryDto,
+  ): Promise<LogbookEntry> {
+    const owner = await this.getOwner(userId);
+    const entry = await this.findOwnedEntry(owner.id, id);
+    if (entry.status !== LogbookEntryStatus.UNCONFIRMED) {
+      throw new BadRequestException('error.logbookEntryLocked');
+    }
+
+    const res = await this.normalizeInput(
+      owner,
+      {
+        stationCallSign: entry.stationCallSign,
+        counterpartCallSign:
+          dto.counterpartCallSign ?? entry.counterpartCallSign,
+        qsoAt: dto.qsoAt ? new Date(dto.qsoAt) : entry.qsoAt,
+        // A new frequency without an explicit band re-derives the band.
+        band:
+          dto.band !== undefined
+            ? dto.band
+            : dto.frequencyMhz !== undefined
+              ? null
+              : entry.band,
+        frequencyMhz:
+          dto.frequencyMhz !== undefined
+            ? dto.frequencyMhz
+            : entry.frequencyMhz,
+        mode: dto.mode ?? entry.rawMode,
+        submode: dto.submode !== undefined ? dto.submode : entry.submode,
+        rstSent: dto.rstSent !== undefined ? dto.rstSent : entry.rstSent,
+        rstRcvd: dto.rstRcvd !== undefined ? dto.rstRcvd : entry.rstRcvd,
+        comment: dto.comment !== undefined ? dto.comment : entry.comment,
+      },
+      entry.source,
+    );
+    if (res.error) throw new BadRequestException(SKIP_TO_ERROR[res.error]);
+    const next = res.entry;
+    entry.stationCallSign = next.stationCallSign;
+    entry.stationPlain = next.stationPlain;
+    entry.counterpartCallSign = next.counterpartCallSign;
+    entry.counterpartPlain = next.counterpartPlain;
+    entry.qsoAt = next.qsoAt;
+    entry.band = next.band;
+    entry.mode = next.mode;
+    entry.rawMode = next.rawMode;
+    entry.submode = next.submode;
+    entry.frequencyMhz = next.frequencyMhz;
+    entry.rstSent = next.rstSent;
+    entry.rstRcvd = next.rstRcvd;
+    entry.comment = next.comment;
+    entry.updatedBy = [...(entry.updatedBy || []), userId];
+    await this.assertNotDuplicate(owner.id, entry, entry.id);
+    const saved = await this.entryRepository.save(entry);
+    await this.matchingService.matchEntry(saved);
+    return this.entryRepository.findOne({
+      where: { id: saved.id },
+    });
+  }
+
+  async remove(userId: string, id: string): Promise<void> {
+    const owner = await this.getOwner(userId);
+    const entry = await this.findOwnedEntry(owner.id, id);
+    if (entry.status !== LogbookEntryStatus.UNCONFIRMED) {
+      throw new BadRequestException('error.logbookEntryLocked');
+    }
+    await this.entryRepository.delete(id);
+  }
+
+  async import(userId: string, file: Express.Multer.File | undefined) {
+    const owner = await this.getOwner(userId);
+    if (!file) throw new BadRequestException('error.noFileUploaded');
+    const records = parseAdif(file.buffer.toString('utf-8'));
+    if (records.length > IMPORT_MAX_RECORDS) {
+      throw new BadRequestException('error.logbookImportTooLarge');
+    }
+
+    let imported = 0;
+    let confirmed = 0;
+    let netVerified = 0;
+    const skipped: { record: number; callSign: string; reason: string }[] = [];
+
+    for (const rec of records) {
+      const callSign = rec.fields['CALL'] ?? '';
+      const res = await this.normalizeInput(
+        owner,
+        {
+          stationCallSign:
+            rec.fields['STATION_CALLSIGN'] ??
+            rec.fields['OPERATOR'] ??
+            undefined,
+          counterpartCallSign: rec.fields['CALL'],
+          qsoAt:
+            adifDateTimeToUtc(rec.fields['QSO_DATE'], rec.fields['TIME_ON']) ??
+            (rec.fields['QSO_DATE'] && rec.fields['TIME_ON']
+              ? new Date(Number.NaN)
+              : null),
+          band: rec.fields['BAND'],
+          frequencyMhz: rec.fields['FREQ']
+            ? Number(rec.fields['FREQ'])
+            : undefined,
+          mode: rec.fields['MODE'],
+          submode: rec.fields['SUBMODE'],
+          rstSent: rec.fields['RST_SENT'],
+          rstRcvd: rec.fields['RST_RCVD'],
+          comment: rec.fields['COMMENT'],
+        },
+        LogbookEntrySource.ADIF,
+      );
+      if (res.error) {
+        skipped.push({ record: rec.index, callSign, reason: res.error });
+        continue;
+      }
+      const entry = res.entry;
+      const dup = await this.findDuplicate(owner.id, entry);
+      if (dup) {
+        skipped.push({ record: rec.index, callSign, reason: 'duplicate' });
+        continue;
+      }
+      entry.createdBy = userId;
+      entry.updatedBy = [];
+      let saved: LogbookEntry;
+      try {
+        saved = await this.entryRepository.save(entry);
+      } catch {
+        skipped.push({ record: rec.index, callSign, reason: 'failed' });
+        continue;
+      }
+      await this.matchingService.matchEntry(saved);
+      const updated = await this.entryRepository.findOne({
+        where: { id: saved.id },
+      });
+      imported += 1;
+      if (updated?.status === LogbookEntryStatus.CONFIRMED) confirmed += 1;
+      else if (updated?.status === LogbookEntryStatus.NET_VERIFIED)
+        netVerified += 1;
+    }
+
+    return { imported, confirmed, netVerified, skipped };
+  }
+
+  private async getOwner(userId: string): Promise<Operator> {
+    const operator = await this.operatorRepository.findOne({
+      where: { user: { id: userId } },
+    });
+    if (!operator) {
+      throw new ForbiddenException('error.forbiddenDescription');
+    }
+    return operator;
+  }
+
+  private async findOwnedEntry(
+    ownerId: string,
+    id: string,
+  ): Promise<LogbookEntry> {
+    const entry = await this.entryRepository.findOne({ where: { id } });
+    if (!entry || entry.operatorId !== ownerId) {
+      throw new NotFoundException('error.notFound');
+    }
+    return entry;
+  }
+
+  private async normalizeInput(
+    owner: Operator,
+    input: NormalizeInput,
+    source: LogbookEntrySource,
+  ): Promise<{ entry?: LogbookEntry; error?: string }> {
+    if (!input.counterpartCallSign || !input.counterpartCallSign.trim()) {
+      return { error: 'missingField' };
+    }
+    const counterpartCallSign = input.counterpartCallSign.trim().toUpperCase();
+    if (!isValidCallSignFormat(counterpartCallSign, { allowSlashes: true })) {
+      return { error: 'invalidCallSign' };
+    }
+    const counterpartPlain = extractPlainCallSign(counterpartCallSign);
+
+    const stationCallSign =
+      (input.stationCallSign ?? '').trim().toUpperCase() || owner.callSign;
+    const stationPlain = extractPlainCallSign(stationCallSign);
+    if (stationPlain !== extractPlainCallSign(owner.callSign)) {
+      return { error: 'stationMismatch' };
+    }
+    if (counterpartPlain === stationPlain) return { error: 'selfQso' };
+
+    if (!input.qsoAt) return { error: 'missingField' };
+    const qsoAt = new Date(input.qsoAt);
+    if (Number.isNaN(qsoAt.getTime())) return { error: 'invalidDate' };
+    qsoAt.setSeconds(0, 0);
+    if (qsoAt.getTime() > Date.now() + 5 * 60 * 1000)
+      return { error: 'futureQso' };
+
+    let band = (input.band ?? '').trim().toLowerCase();
+    const freq = input.frequencyMhz ?? null;
+    if (band && !isValidBand(band)) return { error: 'invalidBand' };
+    if (!band && freq != null) {
+      band = bandFromFrequency(freq) ?? '';
+    }
+    if (!band) return { error: 'invalidBand' };
+    if (freq != null) {
+      const derived = bandFromFrequency(freq);
+      if (derived && derived !== band) return { error: 'invalidBand' };
+    }
+
+    if (!input.mode || !input.mode.trim()) return { error: 'missingField' };
+    const rawMode = input.mode.trim().toUpperCase();
+    const normalized = normalizeMode(rawMode, input.submode);
+    if (!normalized) return { error: 'invalidMode' };
+
+    const entry = new LogbookEntry();
+    entry.operatorId = owner.id;
+    entry.stationCallSign = stationCallSign;
+    entry.stationPlain = stationPlain;
+    entry.counterpartCallSign = counterpartCallSign;
+    entry.counterpartPlain = counterpartPlain;
+    entry.qsoAt = qsoAt;
+    entry.band = band;
+    entry.mode = normalized.mode;
+    entry.rawMode = rawMode;
+    entry.submode = normalized.submode;
+    entry.frequencyMhz = freq;
+    entry.rstSent = input.rstSent?.trim() || null;
+    entry.rstRcvd = input.rstRcvd?.trim() || null;
+    entry.comment = input.comment?.trim() || null;
+    entry.source = source;
+    entry.status = LogbookEntryStatus.UNCONFIRMED;
+    return { entry };
+  }
+
+  private fromCreateDto(dto: CreateLogbookEntryDto): NormalizeInput {
+    return {
+      stationCallSign: dto.stationCallSign,
+      counterpartCallSign: dto.counterpartCallSign,
+      qsoAt: new Date(dto.qsoAt),
+      band: dto.band,
+      frequencyMhz: dto.frequencyMhz,
+      mode: dto.mode,
+      submode: dto.submode,
+      rstSent: dto.rstSent,
+      rstRcvd: dto.rstRcvd,
+      comment: dto.comment,
+    };
+  }
+
+  private findDuplicate(ownerId: string, entry: LogbookEntry) {
+    return this.entryRepository.findOne({
+      where: {
+        operatorId: ownerId,
+        counterpartPlain: entry.counterpartPlain,
+        band: entry.band,
+        mode: entry.mode,
+        qsoAt: entry.qsoAt,
+      },
+    });
+  }
+
+  private async assertNotDuplicate(
+    ownerId: string,
+    entry: LogbookEntry,
+    excludeId?: string,
+  ): Promise<void> {
+    const dup = await this.findDuplicate(ownerId, entry);
+    if (dup && dup.id !== excludeId) {
+      throw new ConflictException('error.logbookDuplicate');
+    }
+  }
+
+  private applyEntryStatus(
+    qb: ReturnType<Repository<LogbookEntry>['createQueryBuilder']>,
+    status?: 'UNCONFIRMED' | 'CONFIRMED' | 'NET',
+  ): void {
+    if (status === 'UNCONFIRMED')
+      qb.andWhere('entry.status = :s', { s: LogbookEntryStatus.UNCONFIRMED });
+    else if (status === 'CONFIRMED')
+      qb.andWhere('entry.status = :s', { s: LogbookEntryStatus.CONFIRMED });
+    else if (status === 'NET')
+      qb.andWhere('entry.status = :s', { s: LogbookEntryStatus.NET_VERIFIED });
+  }
+
+  private mapEntry(e: LogbookEntry) {
+    return {
+      kind: 'entry',
+      id: e.id,
+      status: e.status,
+      counterpartCallSign: e.counterpartCallSign,
+      band: e.band,
+      mode: e.mode,
+      submode: e.submode,
+      qsoAt: e.qsoAt,
+      frequencyMhz: e.frequencyMhz,
+      rstSent: e.rstSent,
+      rstRcvd: e.rstRcvd,
+      comment: e.comment,
+      source: e.source,
+      confirmedAt: e.confirmedAt,
+    };
+  }
+
+  private mapNetRecord(a: Attendee) {
+    return {
+      kind: 'net',
+      id: a.id,
+      status: 'NET_RECORD',
+      counterpartCallSign: a.net.callSign,
+      band: null,
+      mode: null,
+      submode: null,
+      qsoAt: a.net.startedAt,
+      frequencyMhz: null,
+      rstSent: null,
+      rstRcvd: null,
+      comment: null,
+      netId: a.net.id,
+      netName: a.net.name,
+    };
+  }
+
+  private timeOf(item: { qsoAt: Date }): Date {
+    return item.qsoAt;
+  }
+}

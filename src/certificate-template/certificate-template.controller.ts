@@ -143,4 +143,15 @@ export class CertificateTemplateController {
     await this.certificateTemplateService.findOne(id, branchId);
     return this.certificateTemplateService.getNetsUsingTemplate(id);
   }
+
+  @Get(':id/contests-using')
+  @UseGuards(BranchAdminGuard)
+  @Roles(GlobalRole.GUEST)
+  async getContestsUsing(
+    @Param('branchId') branchId: string,
+    @Param('id') id: string,
+  ) {
+    await this.certificateTemplateService.findOne(id, branchId);
+    return this.certificateTemplateService.getContestsUsingTemplate(id);
+  }
 }

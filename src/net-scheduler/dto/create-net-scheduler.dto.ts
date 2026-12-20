@@ -45,6 +45,10 @@ export class CreateNetSchedulerDto {
   @IsOptional()
   branchCallSignId?: string | null;
 
+  @IsString()
+  @IsOptional()
+  callSign?: string | null;
+
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => NetSchedulerCommunicationChannelDto)
