@@ -131,3 +131,22 @@ export function periodStatus(
   if (now.getTime() < period.finalizesAt.getTime()) return 'GRACE';
   return 'GRACE';
 }
+
+/**
+ * The period to present as "current" from an ascending list: the one that
+ * contains `now`; otherwise the first upcoming one; otherwise (contest over)
+ * the latest one.
+ */
+export function pickCurrentPeriod<T extends { period: ContestPeriod }>(
+  entries: T[],
+  now: Date,
+): T | null {
+  const t = now.getTime();
+  const containing = entries.find(
+    (e) => e.period.start.getTime() <= t && t < e.period.end.getTime(),
+  );
+  if (containing) return containing;
+  const upcoming = entries.find((e) => e.period.start.getTime() > t);
+  if (upcoming) return upcoming;
+  return entries[entries.length - 1] ?? null;
+}

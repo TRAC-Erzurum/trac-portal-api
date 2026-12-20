@@ -5,6 +5,7 @@ import {
   listPeriods,
   nextPeriodStart,
   periodKeyFor,
+  pickCurrentPeriod,
 } from './contest-periods';
 
 describe('contest periods', () => {
@@ -134,5 +135,39 @@ describe('contest periods', () => {
     expect(periods[0].finalizesAt.toISOString()).toBe(
       new Date(Date.UTC(2026, 0, 4)).toISOString(),
     );
+  });
+
+  describe('pickCurrentPeriod', () => {
+    const monthly = (endsAt: Date | null) => ({
+      recurrence: ContestRecurrence.MONTHLY,
+      startsAt: new Date(Date.UTC(2026, 0, 1)),
+      endsAt,
+      graceHours: 0,
+    });
+    const entriesOf = (c: ReturnType<typeof monthly>, now: Date) =>
+      listPeriods(c, now).map((period) => ({ period }));
+
+    it('picks the period containing now, not the upcoming one', () => {
+      const now = new Date(Date.UTC(2026, 1, 15));
+      const picked = pickCurrentPeriod(entriesOf(monthly(null), now), now);
+      expect(picked?.period.key).toBe('2026-02');
+    });
+
+    it('picks the first upcoming period before the contest starts', () => {
+      const now = new Date(Date.UTC(2025, 11, 1));
+      const picked = pickCurrentPeriod(entriesOf(monthly(null), now), now);
+      expect(picked?.period.key).toBe('2026-01');
+    });
+
+    it('picks the latest period after the contest has ended', () => {
+      const c = monthly(new Date(Date.UTC(2026, 2, 1)));
+      const now = new Date(Date.UTC(2026, 5, 1));
+      const picked = pickCurrentPeriod(entriesOf(c, now), now);
+      expect(picked?.period.key).toBe('2026-02');
+    });
+
+    it('returns null for no periods', () => {
+      expect(pickCurrentPeriod([], new Date())).toBeNull();
+    });
   });
 });
