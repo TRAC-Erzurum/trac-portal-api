@@ -63,6 +63,7 @@ export class CreateContests1797486669352 implements MigrationInterface {
         "periodEnd" timestamp NOT NULL,
         "finalizedAt" timestamp NOT NULL,
         "standings" jsonb NOT NULL,
+        "breakdowns" jsonb NOT NULL DEFAULT '{}',
         CONSTRAINT "UQ_contest_results_contestId_periodKey" UNIQUE ("contestId", "periodKey"),
         CONSTRAINT "FK_contest_results_contestId" FOREIGN KEY ("contestId") REFERENCES "contests"("id") ON DELETE CASCADE
       )

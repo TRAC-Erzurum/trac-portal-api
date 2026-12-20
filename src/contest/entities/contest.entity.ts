@@ -49,20 +49,29 @@ export class Contest extends BaseEntity {
   cancelledAt: Date | null;
 
   @ManyToOne(() => Branch, { nullable: false, onDelete: 'RESTRICT' })
-  @JoinColumn({ name: 'branchId' })
+  @JoinColumn({
+    name: 'branchId',
+    foreignKeyConstraintName: 'FK_contests_branchId',
+  })
   branch: Branch;
 
   @ManyToOne(() => CertificateTemplate, {
     nullable: true,
     onDelete: 'SET NULL',
   })
-  @JoinColumn({ name: 'rankCertificateTemplateId' })
+  @JoinColumn({
+    name: 'rankCertificateTemplateId',
+    foreignKeyConstraintName: 'FK_contests_rankCertificateTemplateId',
+  })
   rankCertificateTemplate: CertificateTemplate | null;
 
   @ManyToOne(() => CertificateTemplate, {
     nullable: true,
     onDelete: 'SET NULL',
   })
-  @JoinColumn({ name: 'thresholdCertificateTemplateId' })
+  @JoinColumn({
+    name: 'thresholdCertificateTemplateId',
+    foreignKeyConstraintName: 'FK_contests_thresholdCertificateTemplateId',
+  })
   thresholdCertificateTemplate: CertificateTemplate | null;
 }

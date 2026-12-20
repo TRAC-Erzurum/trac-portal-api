@@ -31,7 +31,14 @@ export class ContestResult extends BaseEntity {
   @Column({ type: 'jsonb', nullable: false })
   standings: ContestStandingRow[];
 
+  /** Frozen per-operator breakdown (counted and ignored items) at finalization. */
+  @Column({ type: 'jsonb', nullable: false, default: () => "'{}'" })
+  breakdowns: Record<string, unknown[]>;
+
   @ManyToOne(() => Contest, { nullable: false, onDelete: 'CASCADE' })
-  @JoinColumn({ name: 'contestId' })
+  @JoinColumn({
+    name: 'contestId',
+    foreignKeyConstraintName: 'FK_contest_results_contestId',
+  })
   contest: Contest;
 }

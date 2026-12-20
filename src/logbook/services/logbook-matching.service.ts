@@ -74,6 +74,14 @@ export class LogbookMatchingService {
 
     await this.entryRepository.manager.transaction(async (tx) => {
       const entryRepo = tx.getRepository(LogbookEntry);
+      // Same lock order as matchEntry; entries are read only after the lock.
+      await this.lockOperators(tx, operatorId, netPlain);
+      const netWithOperator = await tx.getRepository(Net).findOne({
+        where: { id: net.id },
+        relations: { operator: true },
+      });
+      // The net manager's own attendee row is not a verified QSO.
+      if (netWithOperator?.operator?.id === operatorId) return;
       const alreadyLinked = await entryRepo.count({
         where: { attendeeId: attendee.id },
       });
@@ -167,7 +175,7 @@ export class LogbookMatchingService {
   ): Promise<Attendee | null> {
     const attendees = await tx.getRepository(Attendee).find({
       where: { operator: { id: entry.operatorId } },
-      relations: { net: true },
+      relations: { net: { operator: true } },
     });
     const used = await tx.getRepository(LogbookEntry).find({
       where: { operatorId: entry.operatorId, attendeeId: Not(IsNull()) },
@@ -179,6 +187,7 @@ export class LogbookMatchingService {
       const net = a.net;
       if (!net?.callSign || !net.startedAt) return false;
       if (usedIds.has(a.id)) return false;
+      if (net.operator?.id === entry.operatorId) return false;
       if (extractPlainCallSign(net.callSign) !== entry.counterpartPlain)
         return false;
       return this.inWindow(entry.qsoAt, this.netWindow(net));

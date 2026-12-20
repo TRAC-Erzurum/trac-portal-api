@@ -100,7 +100,7 @@ export class ContestFinalizerService {
     contest: Contest,
     period: ContestPeriod,
   ): Promise<void> {
-    const standings = await this.scoringService.computeStandings(
+    const { standings, breakdowns } = await this.scoringService.computeResult(
       contest,
       period,
     );
@@ -118,6 +118,7 @@ export class ContestFinalizerService {
           periodEnd: period.end,
           finalizedAt: new Date(),
           standings,
+          breakdowns,
           createdBy: 'system',
           updatedBy: [],
         })

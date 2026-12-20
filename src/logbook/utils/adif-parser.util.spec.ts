@@ -1,5 +1,17 @@
-import { parseAdif, adifDateTimeToUtc } from './adif-parser.util';
+import {
+  parseAdif,
+  parseAdifBuffer,
+  adifDateTimeToUtc,
+} from './adif-parser.util';
 import { normalizeMode } from './mode.util';
+
+describe('parseAdifBuffer', () => {
+  it('counts field lengths in bytes for UTF-8 values', () => {
+    const buf = Buffer.from('<COMMENT:4>çay<BAND:2>2m<EOR>', 'utf8');
+    const [rec] = parseAdifBuffer(buf);
+    expect(rec.fields).toEqual({ COMMENT: 'çay', BAND: '2m' });
+  });
+});
 
 describe('parseAdif', () => {
   it('parses records and fields by length with 1-based indexes', () => {

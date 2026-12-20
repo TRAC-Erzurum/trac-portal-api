@@ -12,6 +12,7 @@ import { ContestAwardType } from '../enums/contest-award-type.enum';
   'operatorId',
   'type',
 ])
+@Unique('UQ_contest_awards_serial', ['serial'])
 @Index('IDX_contest_awards_operatorId', ['operatorId'])
 export class ContestAward extends BaseEntity {
   @Column({ type: 'uuid', nullable: false })
@@ -43,24 +44,33 @@ export class ContestAward extends BaseEntity {
   @Column({ type: 'uuid', nullable: true })
   certificateTemplateId: string | null;
 
-  @Column({ type: 'varchar', nullable: false, unique: true })
+  @Column({ type: 'varchar', nullable: false })
   serial: string;
 
   @Column({ type: 'timestamp', nullable: false })
   issuedAt: Date;
 
   @ManyToOne(() => Contest, { nullable: false, onDelete: 'CASCADE' })
-  @JoinColumn({ name: 'contestId' })
+  @JoinColumn({
+    name: 'contestId',
+    foreignKeyConstraintName: 'FK_contest_awards_contestId',
+  })
   contest: Contest;
 
   @ManyToOne(() => Operator, { nullable: false, onDelete: 'RESTRICT' })
-  @JoinColumn({ name: 'operatorId' })
+  @JoinColumn({
+    name: 'operatorId',
+    foreignKeyConstraintName: 'FK_contest_awards_operatorId',
+  })
   operator: Operator;
 
   @ManyToOne(() => CertificateTemplate, {
     nullable: true,
     onDelete: 'RESTRICT',
   })
-  @JoinColumn({ name: 'certificateTemplateId' })
+  @JoinColumn({
+    name: 'certificateTemplateId',
+    foreignKeyConstraintName: 'FK_contest_awards_certificateTemplateId',
+  })
   certificateTemplate: CertificateTemplate | null;
 }

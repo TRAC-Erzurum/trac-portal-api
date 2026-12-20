@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Param,
+  ParseUUIDPipe,
   Patch,
   Post,
   Req,
@@ -24,7 +25,7 @@ export class ContestManagementController {
   @UseGuards(BranchAdminGuard)
   @Roles(GlobalRole.GUEST)
   async create(
-    @Param('branchId') branchId: string,
+    @Param('branchId', ParseUUIDPipe) branchId: string,
     @Body() dto: CreateContestDto,
     @Req() req: RequestWithUser,
   ) {
@@ -35,8 +36,8 @@ export class ContestManagementController {
   @UseGuards(BranchAdminGuard)
   @Roles(GlobalRole.GUEST)
   async update(
-    @Param('branchId') branchId: string,
-    @Param('id') id: string,
+    @Param('branchId', ParseUUIDPipe) branchId: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateContestDto,
     @Req() req: RequestWithUser,
   ) {
@@ -47,8 +48,8 @@ export class ContestManagementController {
   @UseGuards(BranchAdminGuard)
   @Roles(GlobalRole.GUEST)
   async cancel(
-    @Param('branchId') branchId: string,
-    @Param('id') id: string,
+    @Param('branchId', ParseUUIDPipe) branchId: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Req() req: RequestWithUser,
   ) {
     return this.contestService.cancel(id, branchId, req.user.callSign);
@@ -57,7 +58,10 @@ export class ContestManagementController {
   @Delete(':id')
   @UseGuards(BranchAdminGuard)
   @Roles(GlobalRole.GUEST)
-  async remove(@Param('branchId') branchId: string, @Param('id') id: string) {
+  async remove(
+    @Param('branchId', ParseUUIDPipe) branchId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
     await this.contestService.delete(id, branchId);
     return { success: true };
   }

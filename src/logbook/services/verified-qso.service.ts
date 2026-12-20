@@ -44,7 +44,10 @@ export class VerifiedQsoService {
       .createQueryBuilder('attendee')
       .innerJoinAndSelect('attendee.net', 'net')
       .innerJoinAndSelect('attendee.operator', 'operator')
+      .innerJoin('net.operator', 'netOperator')
       .where('net.callSign IS NOT NULL')
+      // The net manager's own attendee row is not a QSO with their own station.
+      .andWhere('netOperator.id <> operator.id')
       .andWhere('net.startedAt IS NOT NULL')
       .andWhere('net.startedAt >= :from AND net.startedAt < :to', { from, to });
     if (operatorIds && operatorIds.length > 0) {
@@ -52,9 +55,17 @@ export class VerifiedQsoService {
     }
     const attendees = await attendeeQb.getMany();
     for (const a of attendees) {
+      const stationPlain = extractPlainCallSign(a.net.callSign);
+      // A QSO with one's own call sign never counts.
+      if (
+        stationPlain === extractPlainCallSign(a.callSign ?? '') ||
+        stationPlain === extractPlainCallSign(a.operator.callSign ?? '')
+      ) {
+        continue;
+      }
       result.push({
         operatorId: a.operator.id,
-        counterpartPlain: extractPlainCallSign(a.net.callSign),
+        counterpartPlain: stationPlain,
         band: null,
         mode: null,
         at: a.net.startedAt,

@@ -22,9 +22,9 @@ import {
 } from '../../shared/utils/call-sign.util';
 import { isValidBand, bandFromFrequency } from '../constants/adif-bands';
 import { normalizeMode } from '../utils/mode.util';
-import { parseAdif, adifDateTimeToUtc } from '../utils/adif-parser.util';
+import { parseAdifBuffer, adifDateTimeToUtc } from '../utils/adif-parser.util';
 
-const IMPORT_MAX_RECORDS = 5000;
+const IMPORT_MAX_RECORDS = 1000;
 
 interface NormalizeInput {
   stationCallSign?: string | null;
@@ -97,7 +97,10 @@ export class LogbookService {
       .createQueryBuilder('attendee')
       .innerJoinAndSelect('attendee.net', 'net')
       .innerJoin('attendee.operator', 'operator')
+      .innerJoin('net.operator', 'netOperator')
       .where('operator.id = :ownerId', { ownerId: owner.id })
+      .andWhere('netOperator.id <> operator.id')
+      .andWhere('UPPER(net.callSign) <> UPPER(operator.callSign)')
       .andWhere('net.callSign IS NOT NULL')
       .andWhere('net.startedAt IS NOT NULL');
     if (usedIds.length > 0) {
@@ -204,10 +207,32 @@ export class LogbookService {
     entry.comment = next.comment;
     entry.updatedBy = [...(entry.updatedBy || []), userId];
     await this.assertNotDuplicate(owner.id, entry, entry.id);
-    const saved = await this.entryRepository.save(entry);
-    await this.matchingService.matchEntry(saved);
+    // Conditional write: an entry confirmed in the meantime stays untouched.
+    const written = await this.entryRepository.update(
+      { id: entry.id, status: LogbookEntryStatus.UNCONFIRMED },
+      {
+        stationCallSign: entry.stationCallSign,
+        stationPlain: entry.stationPlain,
+        counterpartCallSign: entry.counterpartCallSign,
+        counterpartPlain: entry.counterpartPlain,
+        qsoAt: entry.qsoAt,
+        band: entry.band,
+        mode: entry.mode,
+        rawMode: entry.rawMode,
+        submode: entry.submode,
+        frequencyMhz: entry.frequencyMhz,
+        rstSent: entry.rstSent,
+        rstRcvd: entry.rstRcvd,
+        comment: entry.comment,
+        updatedBy: entry.updatedBy,
+      },
+    );
+    if (!written.affected) {
+      throw new BadRequestException('error.logbookEntryLocked');
+    }
+    await this.matchingService.matchEntry(entry);
     return this.entryRepository.findOne({
-      where: { id: saved.id },
+      where: { id: entry.id },
     });
   }
 
@@ -217,13 +242,19 @@ export class LogbookService {
     if (entry.status !== LogbookEntryStatus.UNCONFIRMED) {
       throw new BadRequestException('error.logbookEntryLocked');
     }
-    await this.entryRepository.delete(id);
+    const deleted = await this.entryRepository.delete({
+      id,
+      status: LogbookEntryStatus.UNCONFIRMED,
+    });
+    if (!deleted.affected) {
+      throw new BadRequestException('error.logbookEntryLocked');
+    }
   }
 
   async import(userId: string, file: Express.Multer.File | undefined) {
     const owner = await this.getOwner(userId);
     if (!file) throw new BadRequestException('error.noFileUploaded');
-    const records = parseAdif(file.buffer.toString('utf-8'));
+    const records = parseAdifBuffer(file.buffer);
     if (records.length > IMPORT_MAX_RECORDS) {
       throw new BadRequestException('error.logbookImportTooLarge');
     }

@@ -3,7 +3,9 @@ import {
   ExecutionContext,
   ForbiddenException,
   Injectable,
+  NotFoundException,
 } from '@nestjs/common';
+import { isUUID } from 'class-validator';
 import { GlobalRole } from '../../auth/enums/role.enum';
 import { MembershipService } from '../services/membership.service';
 
@@ -25,6 +27,10 @@ export class BranchAdminGuard implements CanActivate {
     const branchId = request.params.branchId ?? request.params.id;
     if (!branchId) {
       throw new ForbiddenException('error.forbiddenDescription');
+    }
+
+    if (!isUUID(String(branchId))) {
+      throw new NotFoundException('error.notFound');
     }
 
     const canLead = await this.membershipService.canActAsBranchLeaderOnBranch(

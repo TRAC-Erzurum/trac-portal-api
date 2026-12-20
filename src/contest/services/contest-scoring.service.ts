@@ -176,6 +176,31 @@ export class ContestScoringService {
     period: ContestPeriod,
   ): Promise<StandingsRow[]> {
     const items = await this.collectItems(contest, period);
+    return this.standingsFromItems(items);
+  }
+
+  /** Standings plus every listed operator's breakdown, from one data pass. */
+  async computeResult(
+    contest: Contest,
+    period: ContestPeriod,
+  ): Promise<{
+    standings: StandingsRow[];
+    breakdowns: Record<string, ReturnType<typeof this.toBreakdown>>;
+  }> {
+    const items = await this.collectItems(contest, period);
+    const standings = await this.standingsFromItems(items);
+    const breakdowns: Record<string, ReturnType<typeof this.toBreakdown>> = {};
+    for (const row of standings) {
+      breakdowns[row.operatorId] = this.toBreakdown(
+        items.filter((i) => i.operatorId === row.operatorId),
+      );
+    }
+    return { standings, breakdowns };
+  }
+
+  private async standingsFromItems(
+    items: ContestItem[],
+  ): Promise<StandingsRow[]> {
     const deduped = dedupeItems(
       items,
       (i) => i.key,
@@ -209,7 +234,10 @@ export class ContestScoringService {
     operatorId: string,
   ) {
     const items = await this.collectItems(contest, period);
-    const mine = items.filter((i) => i.operatorId === operatorId);
+    return this.toBreakdown(items.filter((i) => i.operatorId === operatorId));
+  }
+
+  private toBreakdown(mine: ContestItem[]) {
     const deduped = dedupeItems(
       mine,
       (i) => i.key,

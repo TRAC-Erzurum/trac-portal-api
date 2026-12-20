@@ -53,6 +53,23 @@ function parseAdifRecord(record: string): Record<string, string> {
 }
 
 /**
+ * Parses an ADIF file buffer. ADIF counts field lengths in bytes, so the
+ * buffer is parsed as latin1 (one char per byte) and each value is then
+ * decoded as UTF-8.
+ */
+export function parseAdifBuffer(buffer: Buffer): AdifRecord[] {
+  return parseAdif(buffer.toString('latin1')).map((record) => ({
+    index: record.index,
+    fields: Object.fromEntries(
+      Object.entries(record.fields).map(([k, v]) => [
+        k,
+        Buffer.from(v, 'latin1').toString('utf8'),
+      ]),
+    ),
+  }));
+}
+
+/**
  * Maps an ADIF QSO_DATE (YYYYMMDD) + TIME_ON (HHMM or HHMMSS) to a UTC Date.
  * Returns null when the fields are missing or malformed.
  */

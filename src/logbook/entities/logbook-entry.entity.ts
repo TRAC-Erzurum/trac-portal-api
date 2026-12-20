@@ -1,4 +1,4 @@
-import { Column, Entity, Index, JoinColumn, ManyToOne } from 'typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne, Unique } from 'typeorm';
 import { BaseEntity } from '../../shared/entities/base.entity';
 import { Operator } from '../../operator/entities/operator.entity';
 import { Attendee } from '../../net/entities/attendee.entity';
@@ -11,6 +11,7 @@ import { LogbookEntryStatus } from '../enums/logbook-entry-status.enum';
  * match with the counterpart's independent entry).
  */
 @Entity('logbook_entries')
+@Unique('UQ_logbook_entries_attendeeId', ['attendeeId'])
 @Index('IDX_logbook_entries_match', [
   'counterpartPlain',
   'band',
@@ -25,19 +26,19 @@ export class LogbookEntry extends BaseEntity {
   @Column({ type: 'varchar', nullable: false })
   stationCallSign: string;
 
-  @Index()
+  @Index('IDX_logbook_entries_stationPlain')
   @Column({ type: 'varchar', nullable: false })
   stationPlain: string;
 
   @Column({ type: 'varchar', nullable: false })
   counterpartCallSign: string;
 
-  @Index()
+  @Index('IDX_logbook_entries_counterpartPlain')
   @Column({ type: 'varchar', nullable: false })
   counterpartPlain: string;
 
   /** UTC, minute precision. */
-  @Index()
+  @Index('IDX_logbook_entries_qsoAt')
   @Column({ type: 'timestamp', nullable: false })
   qsoAt: Date;
 
@@ -71,7 +72,7 @@ export class LogbookEntry extends BaseEntity {
   @Column({ type: 'enum', enum: LogbookEntrySource, nullable: false })
   source: LogbookEntrySource;
 
-  @Index()
+  @Index('IDX_logbook_entries_status')
   @Column({
     type: 'enum',
     enum: LogbookEntryStatus,
@@ -84,20 +85,29 @@ export class LogbookEntry extends BaseEntity {
   matchedEntryId: string | null;
 
   @ManyToOne(() => LogbookEntry, { nullable: true, onDelete: 'SET NULL' })
-  @JoinColumn({ name: 'matchedEntryId' })
+  @JoinColumn({
+    name: 'matchedEntryId',
+    foreignKeyConstraintName: 'FK_logbook_entries_matchedEntryId',
+  })
   matchedEntry: LogbookEntry | null;
 
-  @Column({ type: 'uuid', nullable: true, unique: true })
+  @Column({ type: 'uuid', nullable: true })
   attendeeId: string | null;
 
   @ManyToOne(() => Attendee, { nullable: true, onDelete: 'SET NULL' })
-  @JoinColumn({ name: 'attendeeId' })
+  @JoinColumn({
+    name: 'attendeeId',
+    foreignKeyConstraintName: 'FK_logbook_entries_attendeeId',
+  })
   attendee: Attendee | null;
 
   @Column({ type: 'timestamp', nullable: true })
   confirmedAt: Date | null;
 
   @ManyToOne(() => Operator, { nullable: false, onDelete: 'CASCADE' })
-  @JoinColumn({ name: 'operatorId' })
+  @JoinColumn({
+    name: 'operatorId',
+    foreignKeyConstraintName: 'FK_logbook_entries_operatorId',
+  })
   operator: Operator;
 }

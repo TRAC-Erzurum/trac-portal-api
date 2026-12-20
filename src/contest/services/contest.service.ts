@@ -232,10 +232,13 @@ export class ContestService {
         }
       } else if (dto.endsAt != null) {
         const newEnd = new Date(dto.endsAt);
-        const periods = listPeriods(contest, new Date());
+        const nowDate = new Date();
+        const started_ = listPeriods(contest, nowDate).filter(
+          (p) => p.start.getTime() <= nowDate.getTime(),
+        );
         const currentEnd =
-          periods.length > 0
-            ? periods[periods.length - 1].end
+          started_.length > 0
+            ? started_[started_.length - 1].end
             : contest.startsAt;
         if (newEnd.getTime() < currentEnd.getTime()) {
           throw new BadRequestException('error.invalidData');
@@ -423,6 +426,11 @@ export class ContestService {
 
   async getBreakdown(contest: Contest, periodKey: string, operatorId: string) {
     const period = await this.resolvePeriod(contest, periodKey);
+    // A finalized period serves the snapshot taken at finalization.
+    const result = await this.resultRepository.findOne({
+      where: { contestId: contest.id, periodKey },
+    });
+    if (result) return result.breakdowns?.[operatorId] ?? [];
     return this.scoringService.computeBreakdown(contest, period, operatorId);
   }
 

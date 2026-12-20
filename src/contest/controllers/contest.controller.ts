@@ -1,4 +1,11 @@
-import { Controller, Get, Param, Query, Req } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Query,
+  Req,
+} from '@nestjs/common';
 import { Roles } from '../../auth/decorators/roles.decorator';
 import { AllowWithoutCallsign } from '../../auth/decorators/allow-without-callsign.decorator';
 import { GlobalRole } from '../../auth/enums/role.enum';
@@ -22,7 +29,10 @@ export class ContestController {
   }
 
   @Get(':id')
-  async findOne(@Param('id') id: string, @Req() req: RequestWithUser) {
+  async findOne(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: RequestWithUser,
+  ) {
     const contest = await this.contestService.findById(id);
     const detail = await this.contestService.findOneDetail(id);
     let canManage = false;
@@ -37,7 +47,7 @@ export class ContestController {
 
   @Get(':id/periods/:periodKey/standings')
   async standings(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Param('periodKey') periodKey: string,
   ) {
     const contest = await this.contestService.findById(id);
@@ -46,9 +56,9 @@ export class ContestController {
 
   @Get(':id/periods/:periodKey/participants/:operatorId')
   async breakdown(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Param('periodKey') periodKey: string,
-    @Param('operatorId') operatorId: string,
+    @Param('operatorId', ParseUUIDPipe) operatorId: string,
   ) {
     const contest = await this.contestService.findById(id);
     return this.contestService.getBreakdown(contest, periodKey, operatorId);
