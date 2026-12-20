@@ -21,6 +21,10 @@ export class NetScheduler extends BaseEntity {
   @Column({ nullable: true })
   branchCallSignId: string | null;
 
+  /** Station call sign of the plan's nets (a branch call sign's text or a manual value). */
+  @Column({ type: 'varchar', nullable: true })
+  callSign: string | null;
+
   @Column({ type: 'date' })
   startDate: string;
 

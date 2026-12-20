@@ -36,6 +36,7 @@ import {
   normalizeSignal,
   resolveCityDistrict,
 } from '../utils/attendee-import.util';
+import { LogbookMatchingService } from '../../logbook/services/logbook-matching.service';
 
 export type AttendeeImportSkipReason =
   'invalidCallSign' | 'duplicate' | 'failed';
@@ -71,6 +72,7 @@ export class AttendeeService {
     private operatorService: OperatorService,
     private readonly eventEmitter: EventEmitter2,
     private readonly qthService: QthService,
+    private readonly logbookMatchingService: LogbookMatchingService,
   ) {}
 
   async addAttendeeToNet(
@@ -257,6 +259,8 @@ export class AttendeeService {
       ),
     );
 
+    await this.logbookMatchingService.linkAttendee(saved);
+
     return saved;
   }
 
@@ -343,6 +347,10 @@ export class AttendeeService {
       throw new NotFoundException('Attendee not found in this net');
     }
 
-    return this.attendeeRepository.delete(attendeeId);
+    const released = await this.logbookMatchingService.releaseAttendees([
+      attendeeId,
+    ]);
+    await this.attendeeRepository.delete(attendeeId);
+    await this.logbookMatchingService.rematchEntries(released);
   }
 }

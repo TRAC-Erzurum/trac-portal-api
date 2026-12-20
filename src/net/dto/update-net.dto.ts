@@ -26,6 +26,10 @@ export class UpdateNetDto {
   @IsOptional()
   branchCallSignId?: string | null;
 
+  @IsString()
+  @IsOptional()
+  callSign?: string | null;
+
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => NetCommunicationChannelDto)

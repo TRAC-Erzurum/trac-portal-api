@@ -15,6 +15,9 @@ export enum ActivityType {
   OBSERVATION_SUPPORTED = 'observation.supported',
   OBSERVATION_CONTRADICTED = 'observation.contradicted',
   ACCOUNT_GOOGLE_PASSWORD_REPLACED = 'account.google_password_replaced',
+  CONTEST_CREATED = 'contest.created',
+  CONTEST_CANCELLED = 'contest.cancelled',
+  CONTEST_PERIOD_FINALIZED = 'contest.period_finalized',
 }
 
 export enum EntityType {
@@ -24,6 +27,7 @@ export enum EntityType {
   DISASTER = 'disaster',
   OBSERVATION = 'observation',
   USER = 'user',
+  CONTEST = 'contest',
 }
 
 /** Security events about one account: only in that account's own feed. */

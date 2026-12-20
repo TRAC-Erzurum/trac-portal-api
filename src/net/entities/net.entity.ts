@@ -36,6 +36,10 @@ export class Net extends BaseEntity {
   @Column({ nullable: true })
   branchCallSignId: string | null;
 
+  /** Station call sign of the net (a branch call sign's text or a manual value). */
+  @Column({ type: 'varchar', nullable: true })
+  callSign: string | null;
+
   @Column({ default: true })
   isActive: boolean;
 

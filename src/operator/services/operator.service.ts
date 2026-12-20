@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { ContestAward } from '../../contest/entities/contest-award.entity';
 import {
   DeepPartial,
   In,
@@ -91,6 +92,8 @@ export class OperatorService {
     private readonly netSchedulerRepository: Repository<NetScheduler>,
     @InjectRepository(OperatorCallSign)
     private readonly callSignRepository: Repository<OperatorCallSign>,
+    @InjectRepository(ContestAward)
+    private readonly contestAwardRepository: Repository<ContestAward>,
   ) {}
 
   // ── Relevance helpers ──────────────────────────────────────────────
@@ -919,6 +922,13 @@ export class OperatorService {
 
     if (blockers.includes('attended')) {
       throw new BadRequestException('error.operatorAttendedNets');
+    }
+
+    const awardCount = await this.contestAwardRepository.count({
+      where: { operatorId: operator.id },
+    });
+    if (awardCount > 0) {
+      throw new BadRequestException('error.operatorHasAwards');
     }
 
     await this.operatorRepository.delete(id);

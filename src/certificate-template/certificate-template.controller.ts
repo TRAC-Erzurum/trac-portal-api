@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Param,
+  ParseUUIDPipe,
   Patch,
   Post,
   Query,
@@ -35,12 +36,15 @@ export class CertificateTemplateController {
   ) {}
 
   @Get()
-  async findByBranchId(@Param('branchId') branchId: string) {
+  async findByBranchId(@Param('branchId', ParseUUIDPipe) branchId: string) {
     return this.certificateTemplateService.findByBranchId(branchId);
   }
 
   @Get(':id')
-  async findOne(@Param('branchId') branchId: string, @Param('id') id: string) {
+  async findOne(
+    @Param('branchId', ParseUUIDPipe) branchId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
     return this.certificateTemplateService.findOne(id, branchId);
   }
 
@@ -65,7 +69,7 @@ export class CertificateTemplateController {
     }),
   )
   async uploadImage(
-    @Param('branchId') branchId: string,
+    @Param('branchId', ParseUUIDPipe) branchId: string,
     @UploadedFile() file: Express.Multer.File,
   ) {
     if (!file) {
@@ -90,7 +94,7 @@ export class CertificateTemplateController {
   @UseGuards(BranchAdminGuard)
   @Roles(GlobalRole.GUEST)
   async create(
-    @Param('branchId') branchId: string,
+    @Param('branchId', ParseUUIDPipe) branchId: string,
     @Body() dto: CreateCertificateTemplateDto,
     @Req() req: RequestWithUser,
   ) {
@@ -105,8 +109,8 @@ export class CertificateTemplateController {
   @UseGuards(BranchAdminGuard)
   @Roles(GlobalRole.GUEST)
   async update(
-    @Param('branchId') branchId: string,
-    @Param('id') id: string,
+    @Param('branchId', ParseUUIDPipe) branchId: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateCertificateTemplateDto,
     @Req() req: RequestWithUser,
   ) {
@@ -122,8 +126,8 @@ export class CertificateTemplateController {
   @UseGuards(BranchAdminGuard)
   @Roles(GlobalRole.GUEST)
   async remove(
-    @Param('branchId') branchId: string,
-    @Param('id') id: string,
+    @Param('branchId', ParseUUIDPipe) branchId: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Query('force') force?: string,
   ) {
     return this.certificateTemplateService.remove(
@@ -137,10 +141,21 @@ export class CertificateTemplateController {
   @UseGuards(BranchAdminGuard)
   @Roles(GlobalRole.GUEST)
   async getNetsUsing(
-    @Param('branchId') branchId: string,
-    @Param('id') id: string,
+    @Param('branchId', ParseUUIDPipe) branchId: string,
+    @Param('id', ParseUUIDPipe) id: string,
   ) {
     await this.certificateTemplateService.findOne(id, branchId);
     return this.certificateTemplateService.getNetsUsingTemplate(id);
+  }
+
+  @Get(':id/contests-using')
+  @UseGuards(BranchAdminGuard)
+  @Roles(GlobalRole.GUEST)
+  async getContestsUsing(
+    @Param('branchId', ParseUUIDPipe) branchId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    await this.certificateTemplateService.findOne(id, branchId);
+    return this.certificateTemplateService.getContestsUsingTemplate(id);
   }
 }

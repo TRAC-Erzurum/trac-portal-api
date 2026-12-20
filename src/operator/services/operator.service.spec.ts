@@ -18,6 +18,7 @@ function build(operator: Partial<Operator>) {
     unused as never,
     unused as never,
     unused as never,
+    unused as never,
   );
   return { service, operatorRepository };
 }

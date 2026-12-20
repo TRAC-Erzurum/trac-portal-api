@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   InternalServerErrorException,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -31,9 +32,13 @@ import { UserService } from '../../user/services/user.service';
 import { GlobalRole, BranchRole } from '../../auth/enums/role.enum';
 import { CertificateTemplateService } from '../../certificate-template/certificate-template.service';
 import { normalizeTurkishSearchTerm } from '../../shared/utils/turkish-search.util';
+import { resolveStationCallSign } from '../utils/resolve-station-call-sign';
+import { LogbookMatchingService } from '../../logbook/services/logbook-matching.service';
 
 @Injectable()
 export class NetService {
+  private readonly logger = new Logger(NetService.name);
+
   constructor(
     @InjectRepository(Net)
     private readonly netRepository: Repository<Net>,
@@ -49,6 +54,7 @@ export class NetService {
     private readonly userService: UserService,
     private readonly eventEmitter: EventEmitter2,
     private readonly certificateTemplateService: CertificateTemplateService,
+    private readonly logbookMatchingService: LogbookMatchingService,
   ) {}
 
   async create(
@@ -81,18 +87,13 @@ export class NetService {
       );
     }
 
-    // Validate branchCallSignId belongs to branch if provided
-    if (createNetDto.branchCallSignId) {
-      const branchCallSign = await this.branchService.findOne(
-        createNetDto.branchId,
-      );
-      const callSignExists = branchCallSign.callSigns?.some(
-        (cs) => cs.id === createNetDto.branchCallSignId,
-      );
-      if (!callSignExists) {
-        throw new BadRequestException('error.callSignNotInBranch');
-      }
-    }
+    // Resolve station call sign: a branch call sign pick or a manual call sign.
+    const resolvedCallSign = resolveStationCallSign({
+      branchCallSignId: createNetDto.branchCallSignId,
+      callSign: createNetDto.callSign,
+      branch,
+      mode: 'create',
+    });
 
     // Validate at least one communication channel or simplex
     if (
@@ -123,7 +124,8 @@ export class NetService {
     net.operator = operator;
     net.operatorCallSign = operator.callSign;
     net.branchId = createNetDto.branchId;
-    net.branchCallSignId = createNetDto.branchCallSignId || null;
+    net.branchCallSignId = resolvedCallSign.branchCallSignId;
+    net.callSign = resolvedCallSign.callSign;
     net.isActive = true;
     net.createdBy = createdBy;
     net.updatedBy = [];
@@ -240,7 +242,13 @@ export class NetService {
     net.operatorCallSign = operator.callSign;
     net.branchId = createNetDto.branchId;
     net.branchCallSignId = createNetDto.branchCallSignId || null;
+    net.callSign = createNetDto.callSign ?? null;
     net.isActive = true;
+    if (!net.callSign && createNetDto.schedulerId) {
+      this.logger.warn(
+        `Creating a net from scheduler without a station call sign: ${createNetDto.schedulerId}`,
+      );
+    }
     net.createdBy = createdBy;
     net.updatedBy = [];
     if (createNetDto.scheduledAt != null) {
@@ -324,19 +332,22 @@ export class NetService {
     // BranchId is IMMUTABLE - cannot be changed
     // This is enforced at the DTO level (not in UpdateNetDto), but we check here too for safety
 
-    // Validate branchCallSignId belongs to branch if provided
-    if (updateNetDto.branchCallSignId !== undefined) {
-      if (updateNetDto.branchCallSignId) {
-        const branch = await this.branchService.findOne(
-          netWithChannels.branchId,
-        );
-        const callSignExists = branch.callSigns?.some(
-          (cs) => cs.id === updateNetDto.branchCallSignId,
-        );
-        if (!callSignExists) {
-          throw new BadRequestException('error.callSignNotInBranch');
-        }
-      }
+    // Resolve station call sign and enforce the started-net lock.
+    const branch = await this.branchService.findOne(netWithChannels.branchId);
+    const resolvedCallSign = resolveStationCallSign({
+      branchCallSignId: updateNetDto.branchCallSignId,
+      callSign: updateNetDto.callSign,
+      branch,
+      mode: 'update',
+    });
+    if (
+      !resolvedCallSign.unchanged &&
+      netWithChannels.callSign != null &&
+      netWithChannels.startedAt != null &&
+      (resolvedCallSign.callSign ?? '').toUpperCase() !==
+        (netWithChannels.callSign ?? '').toUpperCase()
+    ) {
+      throw new BadRequestException('error.netCallSignLocked');
     }
 
     // Validate communication channels if provided
@@ -404,8 +415,9 @@ export class NetService {
     if (updateNetDto.endedAt !== undefined) {
       net.endedAt = updateNetDto.endedAt;
     }
-    if (updateNetDto.branchCallSignId !== undefined) {
-      net.branchCallSignId = updateNetDto.branchCallSignId;
+    if (!resolvedCallSign.unchanged) {
+      net.branchCallSignId = resolvedCallSign.branchCallSignId;
+      net.callSign = resolvedCallSign.callSign;
     }
     if (updateNetDto.scheduledAt !== undefined) {
       net.scheduledAt = updateNetDto.scheduledAt
@@ -433,7 +445,15 @@ export class NetService {
   }
 
   async delete(id: string) {
+    const attendees = await this.attendeeRepository.find({
+      where: { net: { id } },
+      select: { id: true },
+    });
+    const attendeeIds = attendees.map((a) => a.id);
+    const released =
+      await this.logbookMatchingService.releaseAttendees(attendeeIds);
     await this.netRepository.delete(id);
+    await this.logbookMatchingService.rematchEntries(released);
   }
 
   async startNet(
@@ -443,6 +463,9 @@ export class NetService {
     addOperatorAsAttendee: boolean = false,
   ) {
     const net = await this.findOne(id);
+    if (!net.callSign) {
+      throw new BadRequestException('error.netCallSignRequired');
+    }
     net.startedAt = new Date();
     net.updatedBy = [...(net.updatedBy || []), updatedBy];
     const savedNet = await this.netRepository.save(net);

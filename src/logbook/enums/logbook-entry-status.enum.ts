@@ -1,0 +1,5 @@
+export enum LogbookEntryStatus {
+  UNCONFIRMED = 'UNCONFIRMED',
+  CONFIRMED = 'CONFIRMED',
+  NET_VERIFIED = 'NET_VERIFIED',
+}

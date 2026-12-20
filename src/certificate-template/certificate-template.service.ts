@@ -12,6 +12,10 @@ import { CreateCertificateTemplateDto } from './dto/create-certificate-template.
 import { UpdateCertificateTemplateDto } from './dto/update-certificate-template.dto';
 import { BranchService } from '../branch/services/branch.service';
 import { Net } from '../net/entities/net.entity';
+import { Contest } from '../contest/entities/contest.entity';
+import { ContestResult } from '../contest/entities/contest-result.entity';
+import { ContestAward } from '../contest/entities/contest-award.entity';
+import { ContestRecurrence } from '../contest/enums/contest-recurrence.enum';
 import { FileStorageService } from '../shared/storage';
 
 @Injectable()
@@ -28,6 +32,12 @@ export class CertificateTemplateService {
     private readonly templateRepository: Repository<CertificateTemplate>,
     @InjectRepository(Net)
     private readonly netRepository: Repository<Net>,
+    @InjectRepository(Contest)
+    private readonly contestRepository: Repository<Contest>,
+    @InjectRepository(ContestResult)
+    private readonly resultRepository: Repository<ContestResult>,
+    @InjectRepository(ContestAward)
+    private readonly awardRepository: Repository<ContestAward>,
     private readonly branchService: BranchService,
     private readonly fileStorage: FileStorageService,
   ) {}
@@ -122,12 +132,72 @@ export class CertificateTemplateService {
     return nets;
   }
 
+  async getContestsUsingTemplate(
+    templateId: string,
+  ): Promise<{ id: string; name: string }[]> {
+    const contests = await this.contestRepository.find({
+      where: [
+        { rankCertificateTemplateId: templateId },
+        { thresholdCertificateTemplateId: templateId },
+      ],
+      select: { id: true, name: true },
+    });
+    return contests;
+  }
+
+  /** True when every period up to now is finalized (used by the delete check). */
+  private async isContestFullyFinalized(contest: Contest): Promise<boolean> {
+    if (contest.recurrence === ContestRecurrence.ONE_TIME) {
+      const count = await this.resultRepository.count({
+        where: { contestId: contest.id, periodKey: 'once' },
+      });
+      return count > 0;
+    }
+    if (!contest.endsAt) return false; // open-ended recurring
+    const { listPeriods } = await import('../contest/utils/contest-periods');
+    const periods = listPeriods(
+      {
+        recurrence: contest.recurrence,
+        startsAt: contest.startsAt,
+        endsAt: contest.endsAt,
+        graceHours: contest.graceHours,
+      },
+      new Date(contest.endsAt),
+    );
+    const last = periods[periods.length - 1];
+    if (!last) return false;
+    const count = await this.resultRepository.count({
+      where: { contestId: contest.id, periodKey: last.key },
+    });
+    return count > 0;
+  }
+
   async remove(
     id: string,
     branchId: string,
     force?: boolean,
   ): Promise<{ deleted: boolean; netsUpdated?: number }> {
     const template = await this.findOne(id, branchId);
+    const awardsUsing = await this.awardRepository.count({
+      where: { certificateTemplateId: id },
+    });
+    if (awardsUsing > 0) {
+      throw new ConflictException('error.certificateTemplateUsedByContest');
+    }
+    const contestsUsing = await this.contestRepository.find({
+      where: [
+        { rankCertificateTemplateId: id },
+        { thresholdCertificateTemplateId: id },
+      ],
+    });
+    for (const contest of contestsUsing) {
+      if (
+        !contest.cancelledAt &&
+        !(await this.isContestFullyFinalized(contest))
+      ) {
+        throw new ConflictException('error.certificateTemplateUsedByContest');
+      }
+    }
     const netsUsing = await this.getNetsUsingTemplate(id);
     if (netsUsing.length > 0 && !force) {
       throw new ConflictException({
@@ -139,6 +209,16 @@ export class CertificateTemplateService {
       await this.netRepository.update(
         { certificateTemplateId: id },
         { certificateTemplateId: null },
+      );
+    }
+    if (contestsUsing.length > 0) {
+      await this.contestRepository.update(
+        { rankCertificateTemplateId: id },
+        { rankCertificateTemplateId: null },
+      );
+      await this.contestRepository.update(
+        { thresholdCertificateTemplateId: id },
+        { thresholdCertificateTemplateId: null },
       );
     }
     if (template.imagePath) {

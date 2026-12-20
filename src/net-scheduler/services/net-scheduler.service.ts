@@ -22,6 +22,7 @@ import { GlobalRole, BranchRole } from '../../auth/enums/role.enum';
 import { CreateNetDto } from '../../net/dto/create-net.dto';
 import { NetCommunicationChannelDto } from '../../net/dto/net-communication-channel.dto';
 import { normalizeTurkishSearchTerm } from '../../shared/utils/turkish-search.util';
+import { resolveStationCallSign } from '../../net/utils/resolve-station-call-sign';
 import {
   addDaysToDateStr,
   classifyNetSchedulerStatus,
@@ -82,7 +83,10 @@ export class NetSchedulerService {
     const { year, month, day, date } = toDateParts(dateStr);
     const branchName = scheduler.branch?.name ?? '';
     const branchCallsign =
-      scheduler.branchCallSign?.callSign ?? scheduler.branchCallSignId ?? '';
+      scheduler.callSign ??
+      scheduler.branchCallSign?.callSign ??
+      scheduler.branchCallSignId ??
+      '';
     const operatorCallsign = scheduler.operator?.callSign ?? '';
     const operatorName = scheduler.operator?.fullName ?? '';
     const time = scheduler.scheduledTime?.slice(0, 5) ?? '20:00'; // HH:mm
@@ -256,6 +260,7 @@ export class NetSchedulerService {
       operatorId: scheduler.operatorId,
       branchId: scheduler.branchId,
       branchCallSignId: scheduler.branchCallSignId ?? undefined,
+      callSign: scheduler.callSign ?? undefined,
       communicationChannels: channels,
       scheduledAt: scheduledAt.toISOString(),
       estimatedDurationMinutes: scheduler.estimatedDurationMinutes ?? 30,
@@ -322,16 +327,12 @@ export class NetSchedulerService {
       );
     }
 
-    if (dto.branchCallSignId !== undefined) {
-      if (dto.branchCallSignId) {
-        const callSign = branch.callSigns?.find(
-          (cs) => cs.id === dto.branchCallSignId,
-        );
-        if (!callSign) {
-          throw new BadRequestException('error.callSignNotInBranch');
-        }
-      }
-    }
+    const resolvedCallSign = resolveStationCallSign({
+      branchCallSignId: dto.branchCallSignId,
+      callSign: dto.callSign,
+      branch,
+      mode: 'create',
+    });
 
     if (dto.certificateTemplateId) {
       await this.certificateTemplateService.findOne(
@@ -355,14 +356,8 @@ export class NetSchedulerService {
       updatedBy: [],
     });
 
-    if (dto.branchCallSignId !== undefined) {
-      scheduler.branchCallSignId = dto.branchCallSignId ?? null;
-      scheduler.branchCallSign =
-        dto.branchCallSignId != null
-          ? (branch.callSigns?.find((cs) => cs.id === dto.branchCallSignId) ??
-            null)
-          : null;
-    }
+    scheduler.branchCallSignId = resolvedCallSign.branchCallSignId;
+    scheduler.callSign = resolvedCallSign.callSign;
 
     const saved = await this.schedulerRepository.save(scheduler);
 
@@ -420,20 +415,17 @@ export class NetSchedulerService {
       scheduler.branchId = dto.branchId;
       scheduler.branch = branch;
     }
-    if (dto.branchCallSignId !== undefined) {
-      if (dto.branchCallSignId) {
-        const branch = await this.branchService.findOne(scheduler.branchId);
-        const callSign = branch.callSigns?.find(
-          (cs) => cs.id === dto.branchCallSignId,
-        );
-        if (!callSign) {
-          throw new BadRequestException('error.callSignNotInBranch');
-        }
-        scheduler.branchCallSignId = callSign.id;
-        scheduler.branchCallSign = callSign;
-      } else {
-        scheduler.branchCallSignId = null;
-        scheduler.branchCallSign = null;
+    if (dto.branchCallSignId !== undefined || dto.callSign !== undefined) {
+      const branch = await this.branchService.findOne(scheduler.branchId);
+      const resolvedCallSign = resolveStationCallSign({
+        branchCallSignId: dto.branchCallSignId,
+        callSign: dto.callSign,
+        branch,
+        mode: 'update',
+      });
+      if (!resolvedCallSign.unchanged) {
+        scheduler.branchCallSignId = resolvedCallSign.branchCallSignId;
+        scheduler.callSign = resolvedCallSign.callSign;
       }
     }
     if (dto.recurrence != null) scheduler.recurrence = dto.recurrence;

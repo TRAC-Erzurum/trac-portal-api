@@ -7,7 +7,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Contest } from '../../contest/entities/contest.entity';
+import { In, Repository } from 'typeorm';
 import { Branch } from '../entities/branch.entity';
 import { BranchCallSign } from '../entities/branch-call-sign.entity';
 import { OperatorBranchMembership } from '../entities/operator-branch-membership.entity';
@@ -27,6 +28,7 @@ import {
   normalizeLocation,
   withCanonicalLocation,
 } from '../../qth/utils/location.util';
+import { LogbookMatchingService } from '../../logbook/services/logbook-matching.service';
 
 @Injectable()
 export class BranchService {
@@ -41,6 +43,9 @@ export class BranchService {
     private readonly userRepository: Repository<User>,
     @InjectRepository(Operator)
     private readonly operatorRepository: Repository<Operator>,
+    private readonly logbookMatchingService: LogbookMatchingService,
+    @InjectRepository(Contest)
+    private readonly contestRepository: Repository<Contest>,
   ) {}
 
   async create(
@@ -456,7 +461,15 @@ export class BranchService {
       throw new BadRequestException('error.branchNameMismatch');
     }
 
+    const contestCount = await this.contestRepository.count({
+      where: { branchId: id },
+    });
+    if (contestCount > 0) {
+      throw new BadRequestException('error.branchHasContests');
+    }
+
     const manager = this.branchRepository.manager;
+    const releasedEntryIds: string[] = [];
     await manager.transaction(async (tx) => {
       const { Net } = await import('../../net/entities/net.entity');
       const { Attendee } = await import('../../net/entities/attendee.entity');
@@ -473,6 +486,20 @@ export class BranchService {
       });
       const netIds = nets.map((n) => n.id);
 
+      if (netIds.length > 0) {
+        const attendees = await attendeeRepo.find({
+          where: { net: { id: In(netIds) } },
+          select: { id: true },
+        });
+        const attendeeIds = attendees.map((a) => a.id);
+        releasedEntryIds.push(
+          ...(await this.logbookMatchingService.releaseAttendees(
+            attendeeIds,
+            tx,
+          )),
+        );
+      }
+
       for (const netId of netIds) {
         await attendeeRepo.delete({ net: { id: netId } });
         await netChannelRepo.delete({ netId });
@@ -485,6 +512,8 @@ export class BranchService {
       await tx.getRepository(BranchCallSign).delete({ branchId: id });
       await tx.getRepository(Branch).delete(id);
     });
+
+    await this.logbookMatchingService.rematchEntries(releasedEntryIds);
   }
 
   async getBranchNets(
