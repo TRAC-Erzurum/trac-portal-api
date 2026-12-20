@@ -39,7 +39,7 @@ export class LogbookEntry extends BaseEntity {
 
   /** UTC, minute precision. */
   @Index('IDX_logbook_entries_qsoAt')
-  @Column({ type: 'timestamp', nullable: false })
+  @Column({ type: 'timestamptz', nullable: false })
   qsoAt: Date;
 
   /** ADIF band value, lower-case (2m, 70cm, ...). */
@@ -101,7 +101,7 @@ export class LogbookEntry extends BaseEntity {
   })
   attendee: Attendee | null;
 
-  @Column({ type: 'timestamp', nullable: true })
+  @Column({ type: 'timestamptz', nullable: true })
   confirmedAt: Date | null;
 
   @ManyToOne(() => Operator, { nullable: false, onDelete: 'CASCADE' })

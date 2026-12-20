@@ -74,6 +74,8 @@ export class LogbookService {
 
     const entryQb = this.entryRepository
       .createQueryBuilder('entry')
+      .leftJoinAndSelect('entry.attendee', 'entryAttendee')
+      .leftJoinAndSelect('entryAttendee.net', 'entryNet')
       .where('entry.operatorId = :ownerId', { ownerId: owner.id });
     this.applyEntryStatus(entryQb, query.status);
     if (from) entryQb.andWhere('entry.qsoAt >= :from', { from });
@@ -476,6 +478,8 @@ export class LogbookService {
       comment: e.comment,
       source: e.source,
       confirmedAt: e.confirmedAt,
+      netId: e.attendee?.net?.id ?? null,
+      netName: e.attendee?.net?.name ?? null,
     };
   }
 

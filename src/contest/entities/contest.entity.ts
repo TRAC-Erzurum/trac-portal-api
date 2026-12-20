@@ -23,11 +23,11 @@ export class Contest extends BaseEntity {
   recurrence: ContestRecurrence;
 
   /** UTC. One-time: start. Recurring: start of the first period. */
-  @Column({ type: 'timestamp', nullable: false })
+  @Column({ type: 'timestamptz', nullable: false })
   startsAt: Date;
 
   /** One-time: required end. Recurring: optional; no period starts at/after it. */
-  @Column({ type: 'timestamp', nullable: true })
+  @Column({ type: 'timestamptz', nullable: true })
   endsAt: Date | null;
 
   @Column({ type: 'int', nullable: false, default: 72 })
@@ -45,7 +45,7 @@ export class Contest extends BaseEntity {
   @Column({ type: 'uuid', nullable: true })
   thresholdCertificateTemplateId: string | null;
 
-  @Column({ type: 'timestamp', nullable: true })
+  @Column({ type: 'timestamptz', nullable: true })
   cancelledAt: Date | null;
 
   @ManyToOne(() => Branch, { nullable: false, onDelete: 'RESTRICT' })
