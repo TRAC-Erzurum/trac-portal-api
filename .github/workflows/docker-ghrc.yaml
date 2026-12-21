@@ -74,7 +74,9 @@ jobs:
           ORG_NAME=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
           REPO_NAME=$(echo "${{ github.event.repository.name }}" | tr '[:upper:]' '[:lower:]')
           docker pull ghcr.io/${ORG_NAME}/${REPO_NAME}:pre-release
-          docker tag ghcr.io/${ORG_NAME}/${REPO_NAME}:pre-release temp-api-image
+          # Thin layer over pre-release (no app rebuild) so APP_VERSION carries the release tag
+          printf 'FROM ghcr.io/%s/%s:pre-release\nARG VERSION\nENV APP_VERSION=${VERSION}\n' "${ORG_NAME}" "${REPO_NAME}" |
+            docker build --build-arg VERSION="${GITHUB_REF_NAME}" -t temp-api-image -
 
       - name: Build API Image
         if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request'
