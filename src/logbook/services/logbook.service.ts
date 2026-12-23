@@ -468,6 +468,7 @@ export class LogbookService {
       id: e.id,
       status: e.status,
       counterpartCallSign: e.counterpartCallSign,
+      stationCallSign: e.stationCallSign,
       band: e.band,
       mode: e.mode,
       submode: e.submode,
