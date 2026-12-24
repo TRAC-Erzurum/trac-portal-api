@@ -303,6 +303,7 @@ export class CommunicationChannelService {
         .select(value, 'value')
         .addSelect('COUNT(DISTINCT channel.id)', 'count')
         .groupBy(value)
+        .orderBy()
         .getRawMany<{ value: string | boolean; count: string }>();
       return rows.map((row) => ({
         value: String(row.value),
