@@ -722,6 +722,7 @@ export class EquipmentService {
       .andWhere(`${valueExpression} IS NOT NULL`)
       .groupBy(valueExpression)
       .addGroupBy(labelExpression)
+      .orderBy()
       .getRawMany<{ value: string; label: string; count: string }>();
     return rows.map((row) => ({
       value: row.value,
