@@ -5,7 +5,6 @@ import {
   ParseUUIDPipe,
   Req,
   Res,
-  ForbiddenException,
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { Readable } from 'stream';
@@ -37,6 +36,20 @@ export class ContestAwardController {
     );
   }
 
+  @Get('contest-awards/:id/preview-data')
+  @Roles(GlobalRole.GUEST)
+  @AllowWithoutCallsign()
+  async previewData(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: RequestWithUser,
+  ) {
+    return this.contestCertificateService.getPreviewData(
+      id,
+      req.user.id,
+      req.user.callSign,
+    );
+  }
+
   @Get('contest-awards/:id/certificate')
   @Roles(GlobalRole.GUEST)
   @AllowWithoutCallsign()
@@ -45,16 +58,11 @@ export class ContestAwardController {
     @Req() req: RequestWithUser,
     @Res() res: Response,
   ) {
-    const award =
-      await this.contestCertificateService.findAwardWithRelations(id);
-    const can = await this.contestCertificateService.canDownloadAward(
-      award,
+    const award = await this.contestCertificateService.findDownloadableAward(
+      id,
       req.user.id,
       req.user.callSign,
     );
-    if (!can) {
-      throw new ForbiddenException('error.forbiddenDescription');
-    }
     const pdf = await this.contestCertificateService.generateAwardPdf(award);
     const basename =
       this.contestCertificateService.buildAwardPdfBasename(award);
