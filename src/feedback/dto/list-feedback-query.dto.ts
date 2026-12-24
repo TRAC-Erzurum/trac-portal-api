@@ -6,6 +6,10 @@ export const MAX_FEEDBACK_LIST_LIMIT = 100;
 
 export class ListFeedbackQueryDto {
   @IsOptional()
+  @IsIn(['newest', 'oldest'])
+  sort?: 'newest' | 'oldest' = 'newest';
+
+  @IsOptional()
   @IsIn(FEEDBACK_CATEGORIES)
   category?: FeedbackCategory;
 

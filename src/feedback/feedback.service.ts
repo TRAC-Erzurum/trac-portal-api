@@ -21,7 +21,9 @@ import { Feedback } from './entities/feedback.entity';
 import { FeedbackGithubStatus } from './enums/feedback-github-status.enum';
 import { ListFeedbackQueryDto } from './dto/list-feedback-query.dto';
 import { FeedbackGithubService } from './feedback-github.service';
-import { isFeedbackCategory } from './feedback.types';
+import { FEEDBACK_CATEGORIES, isFeedbackCategory } from './feedback.types';
+import { FacetsDto } from '../shared/dto/facet.dto';
+import { buildFacet } from '../shared/utils/facets';
 
 const MAX_FEEDBACK_ATTACHMENTS = 3;
 const DEFAULT_FEEDBACK_LIST_LIMIT = 50;
@@ -130,11 +132,34 @@ export class FeedbackService {
         ...(query.category && { category: query.category }),
         ...(query.githubStatus && { githubStatus: query.githubStatus }),
       },
-      order: { createdAt: 'DESC' },
+      order: { createdAt: query.sort === 'oldest' ? 'ASC' : 'DESC', id: 'ASC' },
       skip: offset,
       take: limit,
     });
-    return { data, total, limit, offset };
+    const facets = offset === 0 ? await this.buildListFacets(query) : undefined;
+    return { data, total, limit, offset, ...(facets ? { facets } : {}) };
+  }
+
+  private async buildListFacets(
+    query: ListFeedbackQueryDto,
+  ): Promise<FacetsDto> {
+    const rows = await this.feedbackRepository.find({
+      select: { id: true, category: true, githubStatus: true },
+    });
+    return {
+      category: buildFacet(
+        rows.filter(
+          (r) => !query.githubStatus || r.githubStatus === query.githubStatus,
+        ),
+        (r) => r.category,
+        FEEDBACK_CATEGORIES.map((value) => ({ value })),
+      ),
+      githubStatus: buildFacet(
+        rows.filter((r) => !query.category || r.category === query.category),
+        (r) => r.githubStatus,
+        Object.values(FeedbackGithubStatus).map((value) => ({ value })),
+      ),
+    };
   }
 
   async findOne(id: string): Promise<Feedback> {
