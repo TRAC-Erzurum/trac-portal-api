@@ -1,7 +1,17 @@
-import { IsOptional, IsString, IsUUID } from 'class-validator';
-import { PaginationDto } from '../../shared/dto/pagination.dto';
+import {
+  IsIn,
+  IsOptional,
+  IsString,
+  IsUUID,
+  ValidateIf,
+} from 'class-validator';
+import { PaginationWithoutSortDto } from '../../shared/dto/facet.dto';
 
-export class EquipmentQueryDto extends PaginationDto {
+export class EquipmentQueryDto extends PaginationWithoutSortDto {
+  @IsOptional()
+  @IsIn(['category', 'name', 'newest'])
+  sort?: 'category' | 'name' | 'newest' = 'newest';
+
   @IsString()
   @IsOptional()
   search?: string;
@@ -10,6 +20,7 @@ export class EquipmentQueryDto extends PaginationDto {
   @IsOptional()
   categoryId?: string;
 
+  @ValidateIf((query: EquipmentQueryDto) => query.statusId !== 'non-default')
   @IsUUID()
   @IsOptional()
   statusId?: string;
