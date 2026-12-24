@@ -29,7 +29,6 @@ import {
   NetSchedulerStatus,
   NetSchedulerStatusFilter,
 } from '../utils/net-scheduler-status.util';
-import { planCallSign } from '../utils/plan-label.util';
 import { buildFacet } from '../../shared/utils/facets';
 import { FacetsDto } from '../../shared/dto/facet.dto';
 
@@ -110,7 +109,11 @@ export class NetSchedulerService {
   ): string {
     const { year, month, day, date } = toDateParts(dateStr);
     const branchName = scheduler.branch?.name ?? '';
-    const branchCallsign = planCallSign(scheduler);
+    const branchCallsign =
+      scheduler.callSign ??
+      scheduler.branchCallSign?.callSign ??
+      scheduler.branchCallSignId ??
+      '';
     const operatorCallsign = scheduler.operator?.callSign ?? '';
     const operatorName = scheduler.operator?.fullName ?? '';
     const time = scheduler.scheduledTime?.slice(0, 5) ?? '20:00'; // HH:mm

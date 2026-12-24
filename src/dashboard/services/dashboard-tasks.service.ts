@@ -17,7 +17,6 @@ import {
   addDaysToDateStr,
   classifyNetSchedulerStatus,
 } from '../../net-scheduler/utils/net-scheduler-status.util';
-import { planLabel } from '../../net-scheduler/utils/plan-label.util';
 import { MembershipService } from '../../branch/services/membership.service';
 import { CallSignRequestService } from '../../call-sign/services/call-sign-request.service';
 import { CallSignRequestType } from '../../call-sign/enums/call-sign-request.enum';
@@ -206,7 +205,6 @@ export class DashboardTasksService {
         isActive: true,
         endDate: Between(today, addDaysToDateStr(today, PLAN_ENDING_DAYS)),
       },
-      relations: { branch: true, branchCallSign: true },
       order: { endDate: 'ASC' },
     });
 
@@ -228,7 +226,7 @@ export class DashboardTasksService {
         type: 'planEnding',
         group: 'branch',
         targetId: scheduler.id,
-        name: planLabel(scheduler),
+        name: scheduler.name,
         date: scheduler.endDate,
       });
     }
