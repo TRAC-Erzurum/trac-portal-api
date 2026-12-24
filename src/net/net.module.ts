@@ -4,6 +4,7 @@ import { OperatorModule } from '../operator/operator.module';
 import { controllers } from './controllers';
 import { services } from './services';
 import { entities } from './entities';
+import { Operator } from '../operator/entities/operator.entity';
 import { ManageNetGuard } from './guards/manage-net.guard';
 import { UserModule } from '../user/user.module';
 import { BranchModule } from '../branch/branch.module';
@@ -13,7 +14,7 @@ import { LogbookModule } from '../logbook/logbook.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature(entities),
+    TypeOrmModule.forFeature([...entities, Operator]),
     forwardRef(() => OperatorModule),
     forwardRef(() => UserModule),
     forwardRef(() => BranchModule),

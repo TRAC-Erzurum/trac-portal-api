@@ -13,6 +13,7 @@ import { MembershipService } from '../../branch/services/membership.service';
 import { RequestWithUser } from '../../shared/types/request.types';
 import { ContestQueryDto } from '../dto/contest-query.dto';
 import { ContestService } from '../services/contest.service';
+import { ContestProgressService } from '../services/contest-progress.service';
 
 @Controller('contests')
 @Roles(GlobalRole.GUEST)
@@ -21,6 +22,7 @@ export class ContestController {
   constructor(
     private readonly contestService: ContestService,
     private readonly membershipService: MembershipService,
+    private readonly progressService: ContestProgressService,
   ) {}
 
   @Get()
@@ -52,6 +54,15 @@ export class ContestController {
   ) {
     const contest = await this.contestService.findById(id);
     return this.contestService.getStandings(contest, periodKey);
+  }
+
+  @Get(':id/periods/:periodKey/my-progress')
+  async myProgress(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('periodKey') periodKey: string,
+    @Req() req: RequestWithUser,
+  ) {
+    return this.progressService.getMyProgress(id, periodKey, req.user.id);
   }
 
   @Get(':id/periods/:periodKey/participants/:operatorId')

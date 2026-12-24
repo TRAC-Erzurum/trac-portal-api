@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Param,
+  ParseUUIDPipe,
   Patch,
   Post,
   Query,
@@ -11,6 +12,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { BranchService } from '../services/branch.service';
+import { BranchStatsService } from '../services/branch-stats.service';
 import { CreateBranchDto } from '../dto/create-branch.dto';
 import { UpdateBranchDto } from '../dto/update-branch.dto';
 import { UpdateStatusDto } from '../dto/update-status.dto';
@@ -24,7 +26,10 @@ import { CreateBranchGuard } from '../guards/create-branch.guard';
 
 @Controller('branches')
 export class BranchController {
-  constructor(private readonly branchService: BranchService) {}
+  constructor(
+    private readonly branchService: BranchService,
+    private readonly branchStatsService: BranchStatsService,
+  ) {}
 
   @Post()
   @Roles(GlobalRole.GUEST)
@@ -129,6 +134,22 @@ export class BranchController {
         req.user.callSign || '',
       );
     }
+  }
+
+  @Get(':branchId/community-stats')
+  @Roles(BranchRole.VOLUNTEER)
+  async getCommunityStats(
+    @Param('branchId', ParseUUIDPipe) branchId: string,
+    @Req() req: RequestWithUser,
+  ) {
+    return this.branchStatsService.getCommunityStats(branchId, req.user.id);
+  }
+
+  @Get(':branchId/inactive-members')
+  @Roles(GlobalRole.GUEST)
+  @UseGuards(BranchAdminGuard)
+  async getInactiveMembers(@Param('branchId', ParseUUIDPipe) branchId: string) {
+    return this.branchStatsService.getInactiveMembers(branchId);
   }
 
   @Get(':id/nets')
