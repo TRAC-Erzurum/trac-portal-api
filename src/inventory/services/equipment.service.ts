@@ -27,6 +27,7 @@ import { EquipmentStatusService } from './equipment-status.service';
 import { OperatorBranchMembership } from '../../branch/entities/operator-branch-membership.entity';
 import { MembershipStatus } from '../../branch/enums/membership-status.enum';
 import { normalizeTurkishSearchTerm } from '../../shared/utils/turkish-search.util';
+import { FacetsDto } from '../../shared/dto/facet.dto';
 
 @Injectable()
 export class EquipmentService {
@@ -92,7 +93,7 @@ export class EquipmentService {
     operatorId: string,
     query: EquipmentQueryDto,
     requestingOperatorId?: string,
-  ): Promise<{ data: Equipment[]; total: number }> {
+  ): Promise<{ data: Equipment[]; total: number; facets?: FacetsDto }> {
     const qb = this.createListQuery()
       .where('equipment.ownerType = :ownerType', {
         ownerType: OwnerType.OPERATOR,
@@ -103,28 +104,26 @@ export class EquipmentService {
       qb.andWhere('equipment.isVisible = :isVisible', { isVisible: true });
     }
 
-    await this.applyFilters(qb, query);
     return this.paginate(qb, query);
   }
 
   async findByBranch(
     branchId: string,
     query: EquipmentQueryDto,
-  ): Promise<{ data: Equipment[]; total: number }> {
+  ): Promise<{ data: Equipment[]; total: number; facets?: FacetsDto }> {
     const qb = this.createListQuery()
       .where('equipment.ownerType = :ownerType', {
         ownerType: OwnerType.BRANCH,
       })
       .andWhere('equipment.branchId = :branchId', { branchId });
 
-    await this.applyFilters(qb, query);
     return this.paginate(qb, query);
   }
 
   async findBranchMembersEquipment(
     branchId: string,
     query: EquipmentQueryDto,
-  ): Promise<{ data: Equipment[]; total: number }> {
+  ): Promise<{ data: Equipment[]; total: number; facets?: FacetsDto }> {
     const qb = this.createListQuery()
       .innerJoinAndSelect('equipment.operator', 'operator')
       .innerJoin(
@@ -138,7 +137,6 @@ export class EquipmentService {
       })
       .andWhere('equipment.isVisible = :isVisible', { isVisible: true });
 
-    await this.applyFilters(qb, query);
     return this.paginate(qb, query);
   }
 
@@ -566,6 +564,7 @@ export class EquipmentService {
   private async applyFilters(
     qb: SelectQueryBuilder<Equipment>,
     query: EquipmentQueryDto,
+    omit?: 'categoryId' | 'statusId',
   ): Promise<void> {
     if (query.search) {
       const search = normalizeTurkishSearchTerm(query.search);
@@ -575,7 +574,7 @@ export class EquipmentService {
       );
     }
 
-    if (query.categoryId) {
+    if (query.categoryId && omit !== 'categoryId') {
       const categoryIds =
         await this.categoryService.getCategoryAndDescendantIds(
           query.categoryId,
@@ -585,24 +584,149 @@ export class EquipmentService {
       });
     }
 
-    if (query.statusId) {
-      qb.andWhere('equipment.statusId = :statusId', {
-        statusId: query.statusId,
-      });
+    if (query.statusId && omit !== 'statusId') {
+      if (query.statusId === 'non-default') {
+        qb.andWhere('status.isDefault = :isDefault', { isDefault: false });
+      } else {
+        qb.andWhere('equipment.statusId = :statusId', {
+          statusId: query.statusId,
+        });
+      }
     }
   }
 
   private async paginate(
     qb: SelectQueryBuilder<Equipment>,
     query: EquipmentQueryDto,
-  ): Promise<{ data: Equipment[]; total: number }> {
+  ): Promise<{ data: Equipment[]; total: number; facets?: FacetsDto }> {
     const pageNumber = query.pageNumber ?? 1;
     const pageSize = query.pageSize ?? 50;
 
+    const facetBase = qb.clone();
+    const facets =
+      pageNumber === 1 ? await this.createFacets(facetBase, query) : undefined;
+    await this.applyFilters(qb, query);
     const total = await qb.getCount();
+    qb.orderBy('equipment.id', 'ASC');
+    if (query.sort === 'category') {
+      qb.orderBy(
+        'COALESCE(categoryParent.sortOrder, category.sortOrder)',
+        'ASC',
+      )
+        .addOrderBy('category.sortOrder', 'ASC')
+        .addOrderBy('equipment.label', 'ASC')
+        .addOrderBy('equipment.id', 'ASC');
+    } else if (query.sort === 'name') {
+      qb.orderBy('equipment.label', 'ASC').addOrderBy('equipment.id', 'ASC');
+    } else {
+      qb.orderBy('equipment.createdAt', 'DESC').addOrderBy(
+        'equipment.id',
+        'ASC',
+      );
+    }
     qb.skip((pageNumber - 1) * pageSize).take(pageSize);
 
     const data = await qb.getMany();
-    return { data, total };
+    return { data, total, ...(facets ? { facets } : {}) };
+  }
+
+  private async createFacets(
+    base: SelectQueryBuilder<Equipment>,
+    query: EquipmentQueryDto,
+  ): Promise<FacetsDto> {
+    const categoryOptions = await this.categoryService.findAllFlat();
+    const statusOptions = await this.statusService.findAll();
+    const categoryId = await this.groupFacet(
+      base,
+      query,
+      'categoryId',
+      'equipment.categoryId',
+      'category.name',
+    );
+    const statusId = await this.groupFacet(
+      base,
+      query,
+      'statusId',
+      'equipment.statusId',
+      'status.name',
+    );
+    const rootCategoryId = await this.groupFacet(
+      base,
+      query,
+      'categoryId',
+      'COALESCE(categoryParent.id, category.id)',
+      'COALESCE(categoryParent.name, category.name)',
+    );
+    for (const option of categoryOptions) {
+      if (!categoryId.some((item) => item.value === option.id)) {
+        categoryId.push({ value: option.id, label: option.name, count: 0 });
+      }
+      let rootOption = option;
+      while (rootOption.parentId) {
+        const parent = categoryOptions.find(
+          (candidate) => candidate.id === rootOption.parentId,
+        );
+        if (!parent) break;
+        rootOption = parent;
+      }
+      const root = rootOption.id;
+      if (!rootCategoryId.some((item) => item.value === root)) {
+        rootCategoryId.push({
+          value: root,
+          label: rootOption.name,
+          count: 0,
+        });
+      }
+    }
+    for (const option of statusOptions.filter((status) => status.isActive)) {
+      if (!statusId.some((item) => item.value === option.id)) {
+        statusId.push({ value: option.id, label: option.name, count: 0 });
+      }
+    }
+    const nonDefaultQb = base.clone();
+    await this.applyFilters(nonDefaultQb, query, 'statusId');
+    nonDefaultQb.andWhere('status.isDefault = :isDefault', {
+      isDefault: false,
+    });
+    statusId.push({
+      value: 'non-default',
+      label: 'non-default',
+      count: await nonDefaultQb.getCount(),
+    });
+    return {
+      categoryId: categoryId.sort((a, b) =>
+        (a.label ?? '').localeCompare(b.label ?? ''),
+      ),
+      statusId: statusId.sort((a, b) =>
+        (a.label ?? '').localeCompare(b.label ?? ''),
+      ),
+      rootCategoryId: rootCategoryId.sort((a, b) =>
+        (a.label ?? '').localeCompare(b.label ?? ''),
+      ),
+    };
+  }
+
+  private async groupFacet(
+    base: SelectQueryBuilder<Equipment>,
+    query: EquipmentQueryDto,
+    omit: 'categoryId' | 'statusId',
+    valueExpression: string,
+    labelExpression: string,
+  ) {
+    const facetQb = base.clone();
+    await this.applyFilters(facetQb, query, omit);
+    const rows = await facetQb
+      .select(valueExpression, 'value')
+      .addSelect(labelExpression, 'label')
+      .addSelect('COUNT(DISTINCT equipment.id)', 'count')
+      .andWhere(`${valueExpression} IS NOT NULL`)
+      .groupBy(valueExpression)
+      .addGroupBy(labelExpression)
+      .getRawMany<{ value: string; label: string; count: string }>();
+    return rows.map((row) => ({
+      value: row.value,
+      label: row.label,
+      count: Number(row.count),
+    }));
   }
 }

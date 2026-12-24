@@ -14,6 +14,7 @@ import { NetCommunicationChannel } from '../../net/entities/net-communication-ch
 import { Net } from '../../net/entities/net.entity';
 import { normalizeTurkishSearchTerm } from '../../shared/utils/turkish-search.util';
 import { withCanonicalLocation } from '../../qth/utils/location.util';
+import { FacetsDto } from '../../shared/dto/facet.dto';
 
 /**
  * Clients that predate the channel's own country and city send `district`
@@ -125,8 +126,16 @@ export class CommunicationChannelService {
       minimalBranch?: boolean;
       pageNumber?: number;
       pageSize?: number;
+      sort?: 'type' | 'name' | 'city';
+      city?: string;
+      district?: string;
+      active?: string;
     } = {},
-  ): Promise<{ data: BranchCommunicationChannel[]; total: number }> {
+  ): Promise<{
+    data: BranchCommunicationChannel[];
+    total: number;
+    facets?: FacetsDto;
+  }> {
     const minimalBranch = options.minimalBranch === true;
     const qb = this.communicationChannelRepository
       .createQueryBuilder('channel')
@@ -150,10 +159,6 @@ export class CommunicationChannelService {
       });
     }
 
-    if (options.type) {
-      qb.andWhere('channel.type = :type', { type: options.type });
-    }
-
     if (!options.includeInactive) {
       qb.andWhere('channel.isActive = :isActive', { isActive: true });
     }
@@ -172,13 +177,42 @@ export class CommunicationChannelService {
       );
     }
 
-    const total = await qb.getCount();
-
-    if (options.pageNumber && options.pageSize) {
-      qb.skip((options.pageNumber - 1) * options.pageSize).take(
-        options.pageSize,
-      );
+    const facetBase = qb.clone();
+    if (options.type)
+      qb.andWhere('channel.type = :type', { type: options.type });
+    if (options.active !== undefined) {
+      qb.andWhere('channel.isActive = :active', {
+        active: options.active === 'true',
+      });
     }
+    if (options.city)
+      qb.andWhere('LOWER(channel.city) = LOWER(:city)', { city: options.city });
+    if (options.district)
+      qb.andWhere('LOWER(channel.district) = LOWER(:district)', {
+        district: options.district,
+      });
+
+    const total = await qb.getCount();
+    const pageNumber = options.pageNumber ?? 1;
+    const facets =
+      pageNumber === 1
+        ? await this.createFacets(facetBase, options)
+        : undefined;
+
+    if (options.sort === 'name') {
+      qb.orderBy('channel.description', 'ASC').addOrderBy('channel.id', 'ASC');
+    } else if (options.sort === 'city') {
+      qb.orderBy('channel.city', 'ASC')
+        .addOrderBy('channel.district', 'ASC')
+        .addOrderBy('channel.id', 'ASC');
+    } else {
+      qb.orderBy('channel.type', 'ASC')
+        .addOrderBy('channel.txFrequency', 'ASC')
+        .addOrderBy('channel.id', 'ASC');
+    }
+
+    if (options.pageSize)
+      qb.skip((pageNumber - 1) * options.pageSize).take(options.pageSize);
 
     let data: BranchCommunicationChannel[];
     if (minimalBranch) {
@@ -204,25 +238,96 @@ export class CommunicationChannelService {
       data = await qb.getMany();
     }
 
-    return { data, total };
+    return { data, total, ...(facets ? { facets } : {}) };
   }
 
   async findByBranch(
     branchId: string,
     includeInactive: boolean = false,
-    pageNumber?: number,
-    pageSize?: number,
-    search?: string,
-    type?: string,
-  ): Promise<{ data: BranchCommunicationChannel[]; total: number }> {
+    query: {
+      pageNumber?: number;
+      pageSize?: number;
+      search?: string;
+      type?: CommunicationChannelType;
+      city?: string;
+      district?: string;
+      active?: string;
+      sort?: 'type' | 'name' | 'city';
+    },
+  ): Promise<{
+    data: BranchCommunicationChannel[];
+    total: number;
+    facets?: FacetsDto;
+  }> {
     return this.findAll({
       branchId,
       includeInactive,
-      pageNumber,
-      pageSize,
-      search,
-      type: type as CommunicationChannelType,
+      ...query,
     });
+  }
+
+  private async createFacets(
+    filtered: ReturnType<
+      Repository<BranchCommunicationChannel>['createQueryBuilder']
+    >,
+    options: {
+      includeInactive?: boolean;
+      type?: CommunicationChannelType;
+      city?: string;
+      district?: string;
+      active?: string;
+      search?: string;
+      hasLocation?: boolean;
+    },
+  ): Promise<FacetsDto> {
+    const make = async (field: 'type' | 'city' | 'district' | 'active') => {
+      const qb = filtered.clone();
+      if (field !== 'type' && options.type)
+        qb.andWhere('channel.type = :type', { type: options.type });
+      if (field !== 'city' && options.city)
+        qb.andWhere('LOWER(channel.city) = LOWER(:city)', {
+          city: options.city,
+        });
+      if (field !== 'district' && options.district)
+        qb.andWhere('LOWER(channel.district) = LOWER(:district)', {
+          district: options.district,
+        });
+      if (field !== 'active' && options.active !== undefined) {
+        qb.andWhere('channel.isActive = :active', {
+          active: options.active === 'true',
+        });
+      }
+      const value =
+        field === 'active' ? 'channel.isActive' : `channel.${field}`;
+      const rows = await qb
+        .select(value, 'value')
+        .addSelect('COUNT(DISTINCT channel.id)', 'count')
+        .groupBy(value)
+        .getRawMany<{ value: string | boolean; count: string }>();
+      return rows.map((row) => ({
+        value: String(row.value),
+        count: Number(row.count),
+      }));
+    };
+    const [type, city, district, active] = await Promise.all([
+      make('type'),
+      make('city'),
+      make('district'),
+      make('active'),
+    ]);
+    for (const option of Object.values(CommunicationChannelType)) {
+      if (!type.some((item) => item.value === String(option)))
+        type.push({ value: option, count: 0 });
+    }
+    if (!active.some((item) => item.value === 'true'))
+      active.push({ value: 'true', count: 0 });
+    if (
+      options.includeInactive &&
+      !active.some((item) => item.value === 'false')
+    ) {
+      active.push({ value: 'false', count: 0 });
+    }
+    return { type, city, district, active };
   }
 
   async findOne(

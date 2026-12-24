@@ -17,6 +17,7 @@ import { UpdateStatusDto } from '../dto/update-status.dto';
 import { DeleteBranchDto } from '../dto/delete-branch.dto';
 import { Roles } from '../../auth/decorators/roles.decorator';
 import { GlobalRole, BranchRole } from '../../auth/enums/role.enum';
+import { BranchNetQueryDto } from '../dto/branch-net-query.dto';
 import { RequestWithUser } from '../../shared/types/request.types';
 import { BranchAdminGuard } from '../guards/branch-admin.guard';
 import { CreateBranchGuard } from '../guards/create-branch.guard';
@@ -58,13 +59,14 @@ export class BranchController {
       search?: string;
       pageNumber?: number;
       pageSize?: number;
+      withFacets?: boolean;
     } = {};
 
-    // Only SUPER_ADMIN can use includeInactive
-    if (
-      includeInactive === 'true' &&
-      req.user.role === GlobalRole.SUPER_ADMIN
-    ) {
+    // Only SUPER_ADMIN can use includeInactive and see its counts
+    const isSuperAdmin = req.user.role === GlobalRole.SUPER_ADMIN;
+    options.withFacets = isSuperAdmin;
+
+    if (includeInactive === 'true' && isSuperAdmin) {
       options.includeInactive = true;
     }
 
@@ -132,24 +134,15 @@ export class BranchController {
   @Get(':id/nets')
   async getBranchNets(
     @Param('id') id: string,
-    @Query('search') search: string | undefined,
-    @Query('status') status: string | undefined,
-    @Query('limit') limitStr: string | undefined,
-    @Query('offset') offsetStr: string | undefined,
+    @Query() query: BranchNetQueryDto,
   ) {
-    const limit = limitStr != null ? parseInt(limitStr, 10) : undefined;
-    const offset = offsetStr != null ? parseInt(offsetStr, 10) : undefined;
     return this.branchService.getBranchNets(id, {
-      search: search?.trim() || undefined,
-      status:
-        status === 'active' ||
-        status === 'pending' ||
-        status === 'completed' ||
-        status === 'cancelled'
-          ? status
-          : undefined,
-      limit: Number.isFinite(limit) ? Math.min(limit, 100) : undefined,
-      offset: Number.isFinite(offset) ? offset : undefined,
+      search: query.search?.trim() || undefined,
+      status: query.status === 'all' ? undefined : query.status,
+      dateFilter: query.dateFilter === 'all' ? undefined : query.dateFilter,
+      sort: query.sort,
+      limit: query.limit,
+      offset: query.offset,
     });
   }
 }

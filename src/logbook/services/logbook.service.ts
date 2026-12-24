@@ -23,6 +23,7 @@ import {
 import { isValidBand, bandFromFrequency } from '../constants/adif-bands';
 import { normalizeMode } from '../utils/mode.util';
 import { parseAdifBuffer, adifDateTimeToUtc } from '../utils/adif-parser.util';
+import { buildFacet } from '../../shared/utils/facets';
 
 const IMPORT_MAX_RECORDS = 1000;
 
@@ -68,7 +69,6 @@ export class LogbookService {
     const pageNumber = query.pageNumber ?? 1;
     const pageSize = query.pageSize ?? 50;
     const skip = (pageNumber - 1) * pageSize;
-    const take = skip + pageSize;
     const from = query.from ? new Date(query.from) : null;
     const to = query.to ? new Date(query.to) : null;
 
@@ -77,16 +77,10 @@ export class LogbookService {
       .leftJoinAndSelect('entry.attendee', 'entryAttendee')
       .leftJoinAndSelect('entryAttendee.net', 'entryNet')
       .where('entry.operatorId = :ownerId', { ownerId: owner.id });
-    this.applyEntryStatus(entryQb, query.status);
     if (from) entryQb.andWhere('entry.qsoAt >= :from', { from });
     if (to) entryQb.andWhere('entry.qsoAt <= :to', { to });
 
-    const entryTotalQb = entryQb.clone();
-    const entryTotal = await entryTotalQb.getCount();
-    const entries = await entryQb
-      .orderBy('entry.qsoAt', 'DESC')
-      .take(take)
-      .getMany();
+    const entries = await entryQb.getMany();
 
     // Çevrim records: attendees whose net has a call sign and no entry links.
     const used = await this.entryRepository.find({
@@ -108,28 +102,93 @@ export class LogbookService {
     if (usedIds.length > 0) {
       netQb.andWhere('attendee.id NOT IN (:...usedIds)', { usedIds });
     }
-    if (query.status === 'UNCONFIRMED' || query.status === 'CONFIRMED') {
-      netQb.andWhere('1 = 0');
-    }
     if (from) netQb.andWhere('net.startedAt >= :from', { from });
     if (to) netQb.andWhere('net.startedAt <= :to', { to });
 
-    const netTotalQb = netQb.clone();
-    const netTotal = await netTotalQb.getCount();
-    const netRecords = await netQb
-      .orderBy('net.startedAt', 'DESC')
-      .take(take)
-      .getMany();
+    const netRecords = await netQb.getMany();
 
-    const items: Array<{ qsoAt: Date }> = [
+    const items = [
       ...entries.map((e) => this.mapEntry(e)),
       ...netRecords.map((a) => this.mapNetRecord(a)),
     ];
-    items.sort((a, b) => this.timeOf(b).getTime() - this.timeOf(a).getTime());
+    const filtered = items.filter((item) => {
+      const itemStatus =
+        String(item.status) === 'NET_RECORD' ||
+        String(item.status) === String(LogbookEntryStatus.NET_VERIFIED)
+          ? 'NET'
+          : item.status;
+      return (
+        (!query.status || itemStatus === query.status) &&
+        (!query.band || item.band === query.band) &&
+        (!query.mode || item.mode === query.mode) &&
+        (!query.search ||
+          item.counterpartCallSign
+            .toLowerCase()
+            .includes(query.search.toLowerCase()))
+      );
+    });
+    const matches = (
+      item: (typeof items)[number],
+      omit?: 'status' | 'band' | 'mode',
+    ) => {
+      const itemStatus =
+        String(item.status) === 'NET_RECORD' ||
+        String(item.status) === String(LogbookEntryStatus.NET_VERIFIED)
+          ? 'NET'
+          : item.status;
+      return (
+        (omit === 'status' || !query.status || itemStatus === query.status) &&
+        (omit === 'band' || !query.band || item.band === query.band) &&
+        (omit === 'mode' || !query.mode || item.mode === query.mode) &&
+        (!query.search ||
+          item.counterpartCallSign
+            .toLowerCase()
+            .includes(query.search.toLowerCase()))
+      );
+    };
+    const facets =
+      pageNumber === 1
+        ? {
+            status: buildFacet(
+              items.filter((item) => matches(item, 'status')),
+              (item) =>
+                String(item.status) === 'NET_RECORD' ||
+                String(item.status) === String(LogbookEntryStatus.NET_VERIFIED)
+                  ? 'NET'
+                  : item.status,
+              [
+                { value: 'UNCONFIRMED' },
+                { value: 'CONFIRMED' },
+                { value: 'NET' },
+              ],
+            ),
+            band: buildFacet(
+              items.filter((item) => matches(item, 'band')),
+              (item) => item.band,
+            ),
+            mode: buildFacet(
+              items.filter((item) => matches(item, 'mode')),
+              (item) => item.mode,
+            ),
+          }
+        : undefined;
+    filtered.sort((a, b) => {
+      const callSignCompare = a.counterpartCallSign.localeCompare(
+        b.counterpartCallSign,
+      );
+      const timeCompare = this.timeOf(a).getTime() - this.timeOf(b).getTime();
+      if (query.sort === 'callSign')
+        return callSignCompare || a.id.localeCompare(b.id);
+      return (
+        (query.sort === 'oldest' ? timeCompare : -timeCompare) ||
+        a.id.localeCompare(b.id)
+      );
+    });
 
     return {
-      data: items.slice(skip, skip + pageSize),
-      total: entryTotal + netTotal,
+      data: filtered.slice(skip, skip + pageSize),
+      total: filtered.length,
+      ...(facets ? { facets } : {}),
     };
   }
 

@@ -31,9 +31,21 @@ import { MembershipService } from '../../branch/services/membership.service';
 import { UserService } from '../../user/services/user.service';
 import { GlobalRole, BranchRole } from '../../auth/enums/role.enum';
 import { CertificateTemplateService } from '../../certificate-template/certificate-template.service';
-import { normalizeTurkishSearchTerm } from '../../shared/utils/turkish-search.util';
 import { resolveStationCallSign } from '../utils/resolve-station-call-sign';
 import { LogbookMatchingService } from '../../logbook/services/logbook-matching.service';
+import {
+  applyNetFilters,
+  applyNetSearch,
+  buildNetFacets,
+  findNetFacetRows,
+  findNetPage,
+  matchesNetFilters,
+  NetDateFilter,
+  NetSort,
+  NetStatus,
+} from '../utils/net-list.util';
+import { buildFacet } from '../../shared/utils/facets';
+import { FacetsDto } from '../../shared/dto/facet.dto';
 
 @Injectable()
 export class NetService {
@@ -590,132 +602,100 @@ export class NetService {
   async findAll(
     query: {
       search?: string;
-      status?: 'all' | 'active' | 'pending' | 'completed' | 'cancelled';
-      dateFilter?: 'all' | 'week' | 'month' | '3months';
+      status?: 'all' | NetStatus;
+      dateFilter?: 'all' | NetDateFilter;
       branchId?: string;
       branchFilter?: 'selected' | 'my-branches' | 'all';
+      sort?: NetSort;
       limit?: number;
       offset?: number;
     } = {},
     userId?: string,
   ) {
-    const {
-      search,
-      status = 'all',
-      dateFilter = 'all',
-      branchId,
-      branchFilter,
-    } = query;
-    const usePagination =
-      query.limit !== undefined || query.offset !== undefined;
+    const { search, branchId, branchFilter, sort = 'newest' } = query;
+    const status = query.status === 'all' ? undefined : query.status;
+    const dateFilter =
+      query.dateFilter === 'all' ? undefined : query.dateFilter;
     const limit = query.limit ?? 50;
     const offset = query.offset ?? 0;
 
+    // null: not restricted to the user's branches
+    let userBranchIds: string[] | null = null;
+    if (userId) {
+      const effectiveRole = await this.userService.getEffectiveRole(userId);
+      // Üyelik satırı olmasa da sistem yöneticisi tüm çevrimleri görebilir
+      if (effectiveRole !== GlobalRole.SUPER_ADMIN) {
+        const userBranches =
+          await this.membershipService.getUserBranches(userId);
+        userBranchIds = userBranches.map((m) => m.branchId);
+      }
+    }
+    const inUserBranches = (net: Net) =>
+      !userBranchIds || userBranchIds.includes(net.branchId);
+
     const qb = this.netRepository
       .createQueryBuilder('net')
-      .leftJoinAndSelect('net.operator', 'operator')
-      .leftJoinAndSelect('operator.user', 'user')
-      .leftJoinAndSelect('net.branch', 'branch')
-      .leftJoinAndSelect('net.branchCallSign', 'branchCallSign')
-      .leftJoin('net.attendees', 'attendee')
-      .addSelect('COUNT(DISTINCT attendee.id)', 'attendeeCount')
-      .groupBy('net.id')
-      .addGroupBy('operator.id')
-      .addGroupBy('user.id')
-      .addGroupBy('branch.id')
-      .addGroupBy('branchCallSign.id');
-
-    if (search) {
-      const searchTerm = normalizeTurkishSearchTerm(search);
-      qb.andWhere(
-        '(LOWER(net.name) LIKE :search OR LOWER(operator.callSign) LIKE :search)',
-        { search: searchTerm },
-      );
-    }
+      .leftJoin('net.operator', 'operator');
+    applyNetSearch(qb, search);
+    applyNetFilters(qb, { status, dateFilter });
 
     if (branchFilter === 'all') {
       // No branch filter: system-wide nets
     } else if (branchId) {
       qb.andWhere('net.branchId = :branchId', { branchId });
-    } else if (userId) {
-      const effectiveRole = await this.userService.getEffectiveRole(userId);
-      if (effectiveRole === GlobalRole.SUPER_ADMIN) {
-        // Üyelik satırı olmasa da sistem yöneticisi tüm çevrimleri görebilir
+    } else if (userBranchIds) {
+      if (userBranchIds.length > 0) {
+        qb.andWhere('net.branchId IN (:...userBranchIds)', { userBranchIds });
       } else {
-        const userBranches =
-          await this.membershipService.getUserBranches(userId);
-        const userBranchIds = userBranches.map((m) => m.branchId);
-        if (userBranchIds.length > 0) {
-          qb.andWhere('net.branchId IN (:...userBranchIds)', { userBranchIds });
-        } else {
-          qb.andWhere('1 = 0');
-        }
+        qb.andWhere('1 = 0');
       }
     }
 
-    if (status !== 'all') {
-      if (status === 'active') {
-        qb.andWhere('net.startedAt IS NOT NULL AND net.endedAt IS NULL');
-      } else if (status === 'pending') {
-        qb.andWhere('net.startedAt IS NULL AND net.endedAt IS NULL');
-      } else if (status === 'completed') {
-        qb.andWhere('net.startedAt IS NOT NULL AND net.endedAt IS NOT NULL');
-      } else if (status === 'cancelled') {
-        qb.andWhere('net.startedAt IS NULL AND net.endedAt IS NOT NULL');
-      }
-    }
-
-    if (dateFilter !== 'all') {
-      const now = new Date();
-      let cutoff: Date;
-      if (dateFilter === 'week') {
-        cutoff = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-      } else if (dateFilter === 'month') {
-        cutoff = new Date(now.getFullYear(), now.getMonth(), 1);
-      } else {
-        cutoff = new Date(now.getFullYear(), now.getMonth() - 2, 1);
-      }
-      qb.andWhere('COALESCE(net.startedAt, net.createdAt) >= :cutoff', {
-        cutoff,
-      });
-    }
-
-    qb.orderBy(
-      `CASE 
-        WHEN net.startedAt IS NOT NULL AND net.endedAt IS NULL THEN 0 
-        WHEN net.startedAt IS NULL AND net.endedAt IS NULL THEN 1 
-        WHEN net.startedAt IS NOT NULL AND net.endedAt IS NOT NULL THEN 2 
-        ELSE 3 
-      END`,
-      'ASC',
+    const total = await qb.getCount();
+    const data = await findNetPage(
+      this.netRepository,
+      qb,
+      sort,
+      (pageQb) =>
+        pageQb
+          .leftJoinAndSelect('net.operator', 'operator')
+          .leftJoinAndSelect('operator.user', 'user')
+          .leftJoinAndSelect('net.branch', 'branch')
+          .leftJoinAndSelect('net.branchCallSign', 'branchCallSign'),
+      { limit: Math.min(limit, 100), offset },
     );
-    qb.addOrderBy('COALESCE(net.scheduledAt, net.createdAt)', 'DESC');
 
-    const countQb = qb.clone();
-    const total = await countQb.getCount();
-
-    if (usePagination) {
-      qb.limit(Math.min(limit, 100));
-      qb.offset(offset);
+    if (offset !== 0) {
+      return { data, total, limit, offset };
     }
 
-    const nets = await qb.getRawAndEntities();
+    const rows = await findNetFacetRows(this.netRepository, { search });
+    const inBranchScope = (net: Net) => {
+      if (branchFilter === 'all') return true;
+      if (branchId) return net.branchId === branchId;
+      return inUserBranches(net);
+    };
+    const filters = { status, dateFilter };
+    const unscoped = rows.filter((net) => matchesNetFilters(net, filters));
+    const facets: FacetsDto = {
+      ...buildNetFacets(rows, filters, inBranchScope),
+      branchFilter: [
+        {
+          value: 'my-branches',
+          count: unscoped.filter(inUserBranches).length,
+        },
+        { value: 'all', count: unscoped.length },
+      ],
+      branchId: buildFacet(
+        unscoped,
+        (net) => net.branchId,
+        unscoped.flatMap((net) =>
+          net.branch ? [{ value: net.branchId, label: net.branch.name }] : [],
+        ),
+      ),
+    };
 
-    const netsData = nets.entities.map((net, index) => ({
-      ...net,
-      attendeeCount: Number(nets.raw[index]?.attendeeCount || 0),
-    }));
-
-    if (usePagination) {
-      return {
-        data: netsData,
-        total,
-        limit,
-        offset,
-      };
-    }
-
-    return netsData;
+    return { data, total, limit, offset, facets };
   }
 
   async nameExists(name: string): Promise<boolean> {

@@ -31,6 +31,11 @@ import {
   ActivityType,
   EntityType,
 } from '../../activity/enums/activity-type.enum';
+import { FacetsDto } from '../../shared/dto/facet.dto';
+import { buildFacet } from '../../shared/utils/facets';
+
+const CONTEST_LIST_STATUSES = ['active', 'upcoming', 'past'] as const;
+type ContestListStatus = (typeof CONTEST_LIST_STATUSES)[number];
 
 @Injectable()
 export class ContestService {
@@ -463,6 +468,7 @@ export class ContestService {
     data: unknown[];
     total: number;
     organizers: Array<{ id: string; name: string; isHeadquarters: boolean }>;
+    facets?: FacetsDto;
   }> {
     const pageNumber = query.pageNumber ?? 1;
     const pageSize = Math.min(query.pageSize ?? 50, 100);
@@ -473,11 +479,9 @@ export class ContestService {
       .leftJoinAndSelect(
         'contest.thresholdCertificateTemplate',
         'thresholdTemplate',
-      );
-
-    if (query.branchId) {
-      qb.andWhere('contest.branchId = :branchId', { branchId: query.branchId });
-    }
+      )
+      .orderBy('contest.startsAt', 'DESC')
+      .addOrderBy('contest.id', 'ASC');
 
     const organizersQb = this.contestRepository
       .createQueryBuilder('c')
@@ -518,10 +522,10 @@ export class ContestService {
     const isLive = (e: { period: ContestPeriod; status: string }) =>
       (e.status === 'OPEN' || e.status === 'GRACE') &&
       now.getTime() < e.period.finalizesAt.getTime();
-    const filtered = all.filter((contest) => {
+    const matchesStatus = (contest: Contest, wanted: ContestListStatus) => {
       const entries = statusesOf(contest);
-      if (status === 'active') return entries.some(isLive);
-      if (status === 'upcoming') {
+      if (wanted === 'active') return entries.some(isLive);
+      if (wanted === 'upcoming') {
         return (
           !contest.cancelledAt && contest.startsAt.getTime() > now.getTime()
         );
@@ -531,7 +535,33 @@ export class ContestService {
           contest.startsAt.getTime() <= now.getTime()) &&
         !entries.some(isLive)
       );
-    });
+    };
+    const matchesBranch = (contest: Contest) =>
+      !query.branchId || contest.branchId === query.branchId;
+    const filtered = all.filter(
+      (contest) => matchesBranch(contest) && matchesStatus(contest, status),
+    );
+    const facets: FacetsDto | undefined =
+      pageNumber === 1
+        ? {
+            status: buildFacet(
+              all
+                .filter(matchesBranch)
+                .flatMap((contest) =>
+                  CONTEST_LIST_STATUSES.filter((value) =>
+                    matchesStatus(contest, value),
+                  ),
+                ),
+              (value) => value,
+              CONTEST_LIST_STATUSES.map((value) => ({ value })),
+            ),
+            branchId: buildFacet(
+              all.filter((contest) => matchesStatus(contest, status)),
+              (contest) => contest.branchId,
+              organizers.map((o) => ({ value: o.id, label: o.name })),
+            ),
+          }
+        : undefined;
 
     const total = filtered.length;
     const start = (pageNumber - 1) * pageSize;
@@ -558,6 +588,6 @@ export class ContestService {
       };
     });
 
-    return { data, total, organizers };
+    return { data, total, organizers, ...(facets ? { facets } : {}) };
   }
 }

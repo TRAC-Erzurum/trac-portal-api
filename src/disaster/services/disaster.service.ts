@@ -29,6 +29,8 @@ import {
 } from '../types/disaster-stats.types';
 import { ObservationScoringService } from './observation-scoring.service';
 import { normalizeLocation } from '../../qth/utils/location.util';
+import { FacetsDto } from '../../shared/dto/facet.dto';
+import { buildFacet } from '../../shared/utils/facets';
 
 /** Canonical epicenter place names; metadata without them is left as sent. */
 function canonicalEpicenter(
@@ -72,6 +74,7 @@ export class DisasterService {
     total: number;
     limit: number;
     offset: number;
+    facets?: FacetsDto;
   }> {
     const limitNum = Math.min(query.limit ?? 50, 100);
     const offsetNum = query.offset ?? 0;
@@ -90,6 +93,7 @@ export class DisasterService {
         'DESC',
       );
     }
+    qb.addOrderBy('disaster.id', 'ASC');
 
     const total = await qb.getCount();
     const disasters = await qb.skip(offsetNum).take(limitNum).getMany();
@@ -100,7 +104,27 @@ export class DisasterService {
       this.withStats(disaster, statsMap),
     );
 
-    return { data, total, limit: limitNum, offset: offsetNum };
+    const facets = offsetNum === 0 ? await this.buildStatusFacets() : undefined;
+
+    return {
+      data,
+      total,
+      limit: limitNum,
+      offset: offsetNum,
+      ...(facets ? { facets } : {}),
+    };
+  }
+
+  private async buildStatusFacets(): Promise<FacetsDto> {
+    const rows = await this.disasterRepository.find({
+      select: { id: true, archivedAt: true },
+    });
+    return {
+      status: buildFacet(rows, (r) => (r.archivedAt ? 'archived' : 'active'), [
+        { value: 'active' },
+        { value: 'archived' },
+      ]),
+    };
   }
 
   async findOne(id: string): Promise<DisasterWithStats> {

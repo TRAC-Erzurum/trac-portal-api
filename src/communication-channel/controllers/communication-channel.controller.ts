@@ -21,6 +21,7 @@ import { CommunicationChannelType } from '../enums/communication-channel-type.en
 import { BranchAdminGuard } from '../../branch/guards/branch-admin.guard';
 import { BranchCommunicationChannelAdminGuard } from '../guards/branch-communication-channel-admin.guard';
 import { MembershipService } from '../../branch/services/membership.service';
+import { CommunicationChannelQueryDto } from '../dto/communication-channel-query.dto';
 
 @Controller('communication-channel')
 export class CommunicationChannelController {
@@ -44,13 +45,7 @@ export class CommunicationChannelController {
   @Public()
   async findAll(
     @Req() req: RequestWithUser,
-    @Query('branchId') branchId?: string,
-    @Query('type') type?: CommunicationChannelType,
-    @Query('search') search?: string,
-    @Query('includeInactive') includeInactive?: string,
-    @Query('hasLocation') hasLocation?: string,
-    @Query('pageNumber') pageNumber?: string,
-    @Query('pageSize') pageSize?: string,
+    @Query() query: CommunicationChannelQueryDto,
   ) {
     const options: {
       branchId?: string;
@@ -61,38 +56,40 @@ export class CommunicationChannelController {
       minimalBranch?: boolean;
       pageNumber?: number;
       pageSize?: number;
+      sort?: 'type' | 'name' | 'city';
+      city?: string;
+      district?: string;
+      active?: string;
     } = {};
 
-    if (branchId) {
-      options.branchId = branchId;
+    if (query.branchId) {
+      options.branchId = query.branchId;
     }
 
-    if (type) {
-      options.type = type;
+    if (query.type) {
+      options.type = query.type;
     }
 
-    if (search) {
-      options.search = search;
+    if (query.search) {
+      options.search = query.search;
     }
 
     if (
-      includeInactive === 'true' &&
+      query.includeInactive === 'true' &&
       req.user?.role === GlobalRole.SUPER_ADMIN
     ) {
       options.includeInactive = true;
     }
 
-    if (pageNumber) {
-      options.pageNumber = parseInt(pageNumber, 10);
-    }
-
-    if (pageSize) {
-      options.pageSize = parseInt(pageSize, 10);
-    }
-
-    if (hasLocation === 'true') {
-      options.hasLocation = true;
-    }
+    Object.assign(options, {
+      pageNumber: query.pageNumber,
+      pageSize: query.pageSize,
+      sort: query.sort,
+      city: query.city,
+      district: query.district,
+      active: query.active,
+      hasLocation: query.hasLocation === 'true',
+    });
 
     if (req.user == null) {
       options.minimalBranch = true;
@@ -153,14 +150,10 @@ export class BranchCommunicationChannelController {
   async findByBranch(
     @Param('branchId') branchId: string,
     @Req() req: RequestWithUser,
-    @Query('includeInactive') includeInactive?: string,
-    @Query('pageNumber') pageNumber?: string,
-    @Query('pageSize') pageSize?: string,
-    @Query('search') search?: string,
-    @Query('type') type?: string,
+    @Query() query: CommunicationChannelQueryDto,
   ) {
     let includeInactiveFlag = false;
-    if (includeInactive === 'true') {
+    if (query.includeInactive === 'true') {
       if (req.user.role === GlobalRole.SUPER_ADMIN) {
         includeInactiveFlag = true;
       } else {
@@ -171,15 +164,10 @@ export class BranchCommunicationChannelController {
           );
       }
     }
-    const page = pageNumber ? parseInt(pageNumber, 10) : undefined;
-    const size = pageSize ? parseInt(pageSize, 10) : undefined;
     return this.communicationChannelService.findByBranch(
       branchId,
       includeInactiveFlag,
-      page,
-      size,
-      search,
-      type,
+      query,
     );
   }
 

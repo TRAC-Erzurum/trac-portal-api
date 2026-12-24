@@ -1,7 +1,11 @@
 import { IsOptional, IsString, IsIn } from 'class-validator';
-import { PaginationDto } from '../../shared/dto/pagination.dto';
+import { PaginationWithoutSortDto } from '../../shared/dto/facet.dto';
 
-export class OperatorQueryDto extends PaginationDto {
+export class OperatorQueryDto extends PaginationWithoutSortDto {
+  @IsOptional()
+  @IsIn(['relevance', 'attended', 'managed', 'callSign'])
+  sort?: 'relevance' | 'attended' | 'managed' | 'callSign' = 'relevance';
+
   @IsString()
   @IsOptional()
   search?: string;
@@ -28,4 +32,10 @@ export class OperatorQueryDto extends PaginationDto {
     | 'member'
     | 'volunteer'
     | 'guest' = 'all';
+}
+
+export class OperatorSearchSortDto {
+  @IsOptional()
+  @IsIn(['relevance', 'attended', 'managed'])
+  sort?: 'relevance' | 'attended' | 'managed' = 'relevance';
 }

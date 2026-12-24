@@ -37,6 +37,8 @@ import { OperatorDeleteBlocker } from '../types/operator-delete-blocker.type';
 import { resolveOperatorCoordinates } from '../../qth/utils/coordinates.util';
 import { withCanonicalLocation } from '../../qth/utils/location.util';
 import { parseCallSignDate } from '../utils/call-sign-period.util';
+import { FacetsDto } from '../../shared/dto/facet.dto';
+import { buildFacet } from '../../shared/utils/facets';
 
 export interface OperatorSearchResult extends Operator {
   isBranchMember: boolean;
@@ -276,6 +278,7 @@ export class OperatorService {
       deleteBlockers: OperatorDeleteBlocker[];
     })[];
     total: number;
+    facets?: FacetsDto;
   }> {
     const baseQueryBuilder = this.operatorRepository
       .createQueryBuilder('operator')
@@ -287,75 +290,50 @@ export class OperatorService {
       .groupBy('operator.id')
       .addGroupBy('user.id');
 
-    if (query.search) {
-      const searchTerm = normalizeTurkishSearchTerm(query.search);
-      baseQueryBuilder.andWhere(
-        '(LOWER(operator.callSign) LIKE :search OR ' +
-          'LOWER(operator.fullName) LIKE :search OR ' +
-          'LOWER(operator.country) LIKE :search OR ' +
-          'LOWER(operator.city) LIKE :search OR ' +
-          'LOWER(operator.district) LIKE :search OR ' +
-          'LOWER(user.fullName) LIKE :search)',
-        { search: searchTerm },
-      );
-    }
-
-    if (query.membership === 'registered') {
-      baseQueryBuilder.andWhere('user.id IS NOT NULL');
-    } else if (query.membership === 'unregistered') {
-      baseQueryBuilder.andWhere('user.id IS NULL');
-    }
-
-    if (query.role && query.role !== 'all') {
-      baseQueryBuilder.andWhere('user.role = :role', { role: query.role });
-    }
+    this.applyListFilters(baseQueryBuilder, query, query.membership);
 
     const countQuery = this.operatorRepository
       .createQueryBuilder('operator')
       .leftJoin('operator.user', 'user');
-
-    if (query.search) {
-      const searchTerm = normalizeTurkishSearchTerm(query.search);
-      countQuery.andWhere(
-        '(LOWER(operator.callSign) LIKE :search OR ' +
-          'LOWER(operator.fullName) LIKE :search OR ' +
-          'LOWER(operator.country) LIKE :search OR ' +
-          'LOWER(operator.city) LIKE :search OR ' +
-          'LOWER(operator.district) LIKE :search OR ' +
-          'LOWER(user.fullName) LIKE :search)',
-        { search: searchTerm },
-      );
-    }
-
-    if (query.membership === 'registered') {
-      countQuery.andWhere('user.id IS NOT NULL');
-    } else if (query.membership === 'unregistered') {
-      countQuery.andWhere('user.id IS NULL');
-    }
-
-    if (query.role && query.role !== 'all') {
-      countQuery.andWhere('user.role = :role', { role: query.role });
-    }
-
+    this.applyListFilters(countQuery, query, query.membership);
     const total = await countQuery.getCount();
 
-    // Apply relevance scoring or fall back to default sort
-    this.applyExactCallSignPriority(baseQueryBuilder, query.search ?? '');
-    if (userId) {
-      const ctx = await this.getContextCached(userId);
-      this.buildRelevanceScore(baseQueryBuilder, ctx);
+    const facets =
+      query.pageNumber === 1
+        ? await this.buildMembershipFacets(query)
+        : undefined;
+
+    const sort = query.sort ?? 'relevance';
+    if (sort === 'attended') {
       baseQueryBuilder
-        .addOrderBy('relevance_score', 'DESC')
+        .orderBy('COUNT(DISTINCT attendee.id)', 'DESC')
         .addOrderBy('operator.callSign', 'ASC');
+    } else if (sort === 'managed') {
+      baseQueryBuilder
+        .orderBy('COUNT(DISTINCT net.id)', 'DESC')
+        .addOrderBy('operator.callSign', 'ASC');
+    } else if (sort === 'callSign') {
+      baseQueryBuilder.orderBy('operator.callSign', 'ASC');
     } else {
-      baseQueryBuilder
-        .addSelect(
-          'CASE WHEN user.id IS NOT NULL THEN 0 ELSE 1 END',
-          'user_priority',
-        )
-        .addOrderBy('CASE WHEN user.id IS NOT NULL THEN 0 ELSE 1 END', 'ASC')
-        .addOrderBy('operator.callSign', 'ASC');
+      // Apply relevance scoring or fall back to default sort
+      this.applyExactCallSignPriority(baseQueryBuilder, query.search ?? '');
+      if (userId) {
+        const ctx = await this.getContextCached(userId);
+        this.buildRelevanceScore(baseQueryBuilder, ctx);
+        baseQueryBuilder
+          .addOrderBy('relevance_score', 'DESC')
+          .addOrderBy('operator.callSign', 'ASC');
+      } else {
+        baseQueryBuilder
+          .addSelect(
+            'CASE WHEN user.id IS NOT NULL THEN 0 ELSE 1 END',
+            'user_priority',
+          )
+          .addOrderBy('CASE WHEN user.id IS NOT NULL THEN 0 ELSE 1 END', 'ASC')
+          .addOrderBy('operator.callSign', 'ASC');
+      }
     }
+    baseQueryBuilder.addOrderBy('operator.id', 'ASC');
 
     const rawAndEntities = await baseQueryBuilder
       .offset((query.pageNumber - 1) * query.pageSize)
@@ -379,7 +357,55 @@ export class OperatorService {
       ),
     }));
 
-    return { data, total };
+    return { data, total, ...(facets ? { facets } : {}) };
+  }
+
+  /** List filters; `membership` is passed apart so its facet can leave it out. */
+  private applyListFilters(
+    qb: SelectQueryBuilder<Operator>,
+    query: OperatorQueryDto,
+    membership?: OperatorQueryDto['membership'],
+  ): void {
+    if (query.search) {
+      const searchTerm = normalizeTurkishSearchTerm(query.search);
+      qb.andWhere(
+        '(LOWER(operator.callSign) LIKE :search OR ' +
+          'LOWER(operator.fullName) LIKE :search OR ' +
+          'LOWER(operator.country) LIKE :search OR ' +
+          'LOWER(operator.city) LIKE :search OR ' +
+          'LOWER(operator.district) LIKE :search OR ' +
+          'LOWER(user.fullName) LIKE :search)',
+        { search: searchTerm },
+      );
+    }
+
+    if (membership === 'registered') {
+      qb.andWhere('user.id IS NOT NULL');
+    } else if (membership === 'unregistered') {
+      qb.andWhere('user.id IS NULL');
+    }
+
+    if (query.role && query.role !== 'all') {
+      qb.andWhere('user.role = :role', { role: query.role });
+    }
+  }
+
+  private async buildMembershipFacets(
+    query: OperatorQueryDto,
+  ): Promise<FacetsDto> {
+    const qb = this.operatorRepository
+      .createQueryBuilder('operator')
+      .leftJoin('operator.user', 'user')
+      .select('user.id', 'userId');
+    this.applyListFilters(qb, query);
+    const rows = await qb.getRawMany<{ userId: string | null }>();
+    return {
+      membership: buildFacet(
+        rows,
+        (r) => (r.userId ? 'registered' : 'unregistered'),
+        [{ value: 'registered' }, { value: 'unregistered' }],
+      ),
+    };
   }
 
   async findAllWithUser(userId?: string): Promise<Operator[]> {
@@ -720,7 +746,7 @@ export class OperatorService {
 
   async search(
     query: string,
-    sortBy: 'managed' | 'attended' | 'default' = 'default',
+    sortBy: 'managed' | 'attended' | 'relevance' = 'relevance',
     limit: number = 10,
     priorityBranchId?: string,
     userId?: string,
@@ -784,6 +810,8 @@ export class OperatorService {
         qb.addOrderBy('operator.callSign', 'ASC');
       }
     }
+
+    qb.addOrderBy('operator.id', 'ASC');
 
     const result = await qb.limit(limit).getRawAndEntities();
     const entities = result.entities;
