@@ -48,6 +48,17 @@ export class DisasterMembershipService {
     return membership.role;
   }
 
+  /** Super admins and approved admins of the disaster. */
+  async canAdminister(
+    disasterId: string,
+    user: { id: string; globalRole?: GlobalRole },
+  ): Promise<boolean> {
+    if (user.globalRole === GlobalRole.SUPER_ADMIN) {
+      return true;
+    }
+    return this.isDisasterAdmin(disasterId, user.id);
+  }
+
   async isDisasterAdmin(disasterId: string, userId: string): Promise<boolean> {
     const membership = await this.membershipRepository.findOne({
       where: {

@@ -35,8 +35,8 @@ export class ObservationController {
 
   @Get(':id')
   @AllowWithoutCallsign()
-  findOne(@Param('id') id: string) {
-    return this.observationService.findOneWithChildren(id);
+  findOne(@Param('id') id: string, @Req() req: RequestWithUser) {
+    return this.observationService.findOneWithChildren(id, req.user);
   }
 
   @Post(':id/photos')
