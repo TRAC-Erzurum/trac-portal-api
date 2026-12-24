@@ -73,8 +73,7 @@ const STATUS_ORDER: readonly NetSchedulerStatus[] = [
  * go by endDate first (missing endDate on top). Ties by id.
  */
 function compareSchedulers(a: NetScheduler, b: NetScheduler): number {
-  const group =
-    STATUS_ORDER.indexOf(a.status!) - STATUS_ORDER.indexOf(b.status!);
+  const group = STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status);
   if (group !== 0) return group;
   if (a.status === 'ended') {
     const end = (b.endDate ?? '9999-12-31').localeCompare(
