@@ -32,8 +32,17 @@ import {
   ObservationStatus,
 } from '../utils/observation-status';
 import { DisasterService } from './disaster.service';
+import { DisasterMembershipService } from './disaster-membership.service';
 import { ObservationScoringService } from './observation-scoring.service';
 import { normalizeLocation } from '../../qth/utils/location.util';
+
+type Viewer = Parameters<DisasterMembershipService['canAdminister']>[1];
+
+/** The audit columns hold account emails, which only disaster admins get. */
+function hideReporterIdentity(observation: Observation): void {
+  observation.createdBy = null;
+  observation.updatedBy = [];
+}
 
 @Injectable()
 export class ObservationService {
@@ -45,6 +54,7 @@ export class ObservationService {
     @InjectRepository(User)
     private readonly userRepository: Repository<User>,
     private readonly disasterService: DisasterService,
+    private readonly membershipService: DisasterMembershipService,
     private readonly scoringService: ObservationScoringService,
     private readonly eventEmitter: EventEmitter2,
     private readonly publicationService: PublicationService,
@@ -55,6 +65,7 @@ export class ObservationService {
   async findRanked(
     disasterId: string,
     query: ObservationQueryDto,
+    viewer: Viewer,
   ): Promise<
     Array<
       Observation & {
@@ -125,6 +136,14 @@ export class ObservationService {
     }
     const statuses = computeObservationStatuses(observations, labels);
 
+    const isAdmin = await this.membershipService.canAdminister(
+      disasterId,
+      viewer,
+    );
+    if (!isAdmin) {
+      observations.forEach(hideReporterIdentity);
+    }
+
     const ranked = observations
       .filter(
         (observation) => !query.rootOnly || !observation.parentObservationId,
@@ -156,7 +175,7 @@ export class ObservationService {
           openCount: derived.openCount,
           groupStatus: derived.groupStatus,
           reporterCallSign: reporter?.callSign ?? null,
-          reporterEmail: reporter?.email ?? null,
+          reporterEmail: isAdmin ? (reporter?.email ?? null) : null,
         };
       });
 
@@ -167,6 +186,7 @@ export class ObservationService {
   async findSimilar(
     disasterId: string,
     query: SimilarObservationQueryDto,
+    viewer: Viewer,
   ): Promise<Observation[]> {
     const disaster = await this.disasterService.findOne(disasterId);
     this.disasterService.assertNotArchived(disaster);
@@ -195,14 +215,18 @@ export class ObservationService {
       })
       .getMany();
 
-    return candidates.filter(
+    const similar = candidates.filter(
       (obs) =>
         this.haversineDistanceMeters(lat, lng, obs.lat, obs.lng) <=
         radiusMeters,
     );
+    if (!(await this.membershipService.canAdminister(disasterId, viewer))) {
+      similar.forEach(hideReporterIdentity);
+    }
+    return similar;
   }
 
-  async findOneWithChildren(id: string): Promise<Observation> {
+  async findOneWithChildren(id: string, viewer: Viewer): Promise<Observation> {
     const observation = await this.observationRepository.findOne({
       where: { id },
       relations: { children: { photos: true }, photos: true },
@@ -215,6 +239,14 @@ export class ObservationService {
       (a, b) =>
         new Date(a.eventTime).getTime() - new Date(b.eventTime).getTime(),
     );
+
+    const isAdmin = await this.membershipService.canAdminister(
+      observation.disasterId,
+      viewer,
+    );
+    if (!isAdmin) {
+      [observation, ...observation.children].forEach(hideReporterIdentity);
+    }
 
     return observation;
   }

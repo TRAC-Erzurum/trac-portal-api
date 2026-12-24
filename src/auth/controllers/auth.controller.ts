@@ -350,7 +350,7 @@ export class AuthController {
     const [membershipCount, passwordResetCount, callSignCount] =
       await Promise.all([
         this.membershipService.getPendingRequestsCountForAdmin(userId),
-        this.authService.getPendingPasswordResetRequestsCount(),
+        this.authService.getPendingPasswordResetRequestsCount(userId),
         this.callSignRequestService.countForApprover(userId),
       ]);
     return { total: membershipCount + passwordResetCount + callSignCount };
@@ -364,7 +364,7 @@ export class AuthController {
     const [membershipRequests, passwordResetRequests, callSignRequests] =
       await Promise.all([
         this.membershipService.getPendingRequestsForAdmin(userId),
-        this.authService.getPendingPasswordResetRequests(),
+        this.authService.getPendingPasswordResetRequests(userId),
         this.callSignRequestService.listForApprover(userId),
       ]);
     return {
@@ -377,16 +377,19 @@ export class AuthController {
   @Get('password-reset-requests')
   @UseGuards(PortalOrBranchLeaderGuard)
   @Roles(GlobalRole.GUEST)
-  async getPendingPasswordResetRequests() {
-    return this.authService.getPendingPasswordResetRequests();
+  async getPendingPasswordResetRequests(@Req() req: RequestWithUser) {
+    const userId = (req.user as AuthUser).id;
+    return this.authService.getPendingPasswordResetRequests(userId);
   }
 
   @Get('password-reset-requests/count')
   @UseGuards(PortalOrBranchLeaderGuard)
   @Roles(GlobalRole.GUEST)
-  async getPendingPasswordResetRequestsCount() {
+  async getPendingPasswordResetRequestsCount(@Req() req: RequestWithUser) {
+    const userId = (req.user as AuthUser).id;
     return {
-      count: await this.authService.getPendingPasswordResetRequestsCount(),
+      count:
+        await this.authService.getPendingPasswordResetRequestsCount(userId),
     };
   }
 
