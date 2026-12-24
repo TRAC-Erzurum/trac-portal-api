@@ -22,24 +22,22 @@ export class DisasterAdminGuard implements CanActivate {
       throw new ForbiddenException('error.noPermission');
     }
 
-    if (user.globalRole === GlobalRole.SUPER_ADMIN) {
-      return true;
-    }
-
     const disasterId =
       request.params.id ??
       request.params.disasterId ??
       request.body?.disasterId;
 
-    if (!disasterId) {
-      throw new ForbiddenException('error.noPermission');
+    // Super admins pass without a disaster lookup.
+    if (user.globalRole !== GlobalRole.SUPER_ADMIN) {
+      if (!disasterId) {
+        throw new ForbiddenException('error.noPermission');
+      }
+      await this.disasterService.findOne(disasterId);
     }
 
-    await this.disasterService.findOne(disasterId);
-
-    const isAdmin = await this.disasterMembershipService.isDisasterAdmin(
+    const isAdmin = await this.disasterMembershipService.canAdminister(
       disasterId,
-      user.id,
+      user,
     );
     if (!isAdmin) {
       throw new ForbiddenException('error.noPermission');

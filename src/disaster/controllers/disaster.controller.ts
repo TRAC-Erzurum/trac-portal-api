@@ -200,8 +200,9 @@ export class DisasterController {
   listObservations(
     @Param('id') id: string,
     @Query() query: ObservationQueryDto,
+    @Req() req: RequestWithUser,
   ) {
-    return this.observationService.findRanked(id, query);
+    return this.observationService.findRanked(id, query, req.user);
   }
 
   @Get(':id/observations/similar')
@@ -209,8 +210,9 @@ export class DisasterController {
   findSimilar(
     @Param('id') id: string,
     @Query() query: SimilarObservationQueryDto,
+    @Req() req: RequestWithUser,
   ) {
-    return this.observationService.findSimilar(id, query);
+    return this.observationService.findSimilar(id, query, req.user);
   }
 
   @Post(':id/observations')
