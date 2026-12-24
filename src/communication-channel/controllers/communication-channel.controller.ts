@@ -22,6 +22,23 @@ import { BranchAdminGuard } from '../../branch/guards/branch-admin.guard';
 import { BranchCommunicationChannelAdminGuard } from '../guards/branch-communication-channel-admin.guard';
 import { MembershipService } from '../../branch/services/membership.service';
 import { CommunicationChannelQueryDto } from '../dto/communication-channel-query.dto';
+import { BranchCommunicationChannel } from '../entities/branch-communication-channel.entity';
+
+function withoutAuditFields<
+  T extends { createdBy?: unknown; updatedBy?: unknown },
+>(entity: T): Omit<T, 'createdBy' | 'updatedBy'> {
+  const { createdBy: _createdBy, updatedBy: _updatedBy, ...rest } = entity;
+  return rest;
+}
+
+/** Public responses leave out the audit fields on the channel and its talkgroups. */
+function toAnonymousChannel(channel: BranchCommunicationChannel) {
+  const { talkgroups, ...rest } = withoutAuditFields(channel);
+  return {
+    ...rest,
+    talkgroups: talkgroups?.map(withoutAuditFields),
+  };
+}
 
 @Controller('communication-channel')
 export class CommunicationChannelController {
@@ -95,14 +112,21 @@ export class CommunicationChannelController {
       options.minimalBranch = true;
     }
 
-    return this.communicationChannelService.findAll(options);
+    const result = await this.communicationChannelService.findAll(options);
+    return req.user == null
+      ? { ...result, data: result.data.map(toAnonymousChannel) }
+      : result;
   }
 
   @Get(':id')
   @Public()
   async findOne(@Param('id') id: string, @Req() req: RequestWithUser) {
     const minimalBranch = req.user == null;
-    return this.communicationChannelService.findOne(id, minimalBranch);
+    const channel = await this.communicationChannelService.findOne(
+      id,
+      minimalBranch,
+    );
+    return minimalBranch ? toAnonymousChannel(channel) : channel;
   }
 
   @Patch(':id')
