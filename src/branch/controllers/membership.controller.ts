@@ -11,6 +11,8 @@ import {
   Query,
 } from '@nestjs/common';
 import { MembershipService } from '../services/membership.service';
+import { GlobalRole } from '../../auth/enums/role.enum';
+import { MemberListQueryDto } from '../dto/member-list-query.dto';
 import { RequestWithUser } from '../../shared/types/request.types';
 import { CurrentUser } from '../../user/decorators/current-user.decorator';
 import { ICurrentUser } from '../../user/types/user.types';
@@ -128,21 +130,14 @@ export class MembershipController {
   @UseGuards(BranchMemberGuard)
   async getMembers(
     @Param('branchId') branchId: string,
-    @Query('pageNumber') pageNumber?: string,
-    @Query('pageSize') pageSize?: string,
-    @Query('search') search?: string,
-    @Query('role') role?: string,
-    @Req() req?: RequestWithUser,
+    @Query() query: MemberListQueryDto,
+    @Req() req: RequestWithUser,
   ) {
-    const page = pageNumber ? parseInt(pageNumber, 10) : undefined;
-    const size = pageSize ? parseInt(pageSize, 10) : undefined;
     return this.membershipService.getMembersByBranch(
       branchId,
-      page,
-      size,
-      search,
-      role,
-      req?.user?.id,
+      query,
+      req.user.id,
+      req.user.role === GlobalRole.SUPER_ADMIN,
     );
   }
 }

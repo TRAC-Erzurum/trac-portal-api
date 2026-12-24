@@ -550,6 +550,8 @@ export class NetSchedulerService {
       );
     }
 
+    qb.addOrderBy('s.id', 'ASC');
+
     if (branchId) {
       qb.andWhere('s.branchId = :branchId', { branchId });
     } else if (branchFilter === 'my-branches' && userId) {

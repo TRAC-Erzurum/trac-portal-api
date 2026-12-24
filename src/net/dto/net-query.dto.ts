@@ -1,5 +1,6 @@
 import { IsOptional, IsString, IsIn } from 'class-validator';
 import { Transform } from 'class-transformer';
+import { NET_SORTS, NetSort } from '../utils/net-list.util';
 
 export class NetQueryDto {
   @IsString()
@@ -21,6 +22,10 @@ export class NetQueryDto {
   @IsOptional()
   @IsIn(['selected', 'my-branches', 'all'])
   branchFilter?: 'selected' | 'my-branches' | 'all';
+
+  @IsOptional()
+  @IsIn(NET_SORTS)
+  sort?: NetSort = 'newest';
 
   @IsOptional()
   @Transform(({ value }) => parseInt(String(value), 10))
