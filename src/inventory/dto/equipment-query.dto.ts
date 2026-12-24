@@ -10,7 +10,7 @@ import { PaginationWithoutSortDto } from '../../shared/dto/facet.dto';
 export class EquipmentQueryDto extends PaginationWithoutSortDto {
   @IsOptional()
   @IsIn(['category', 'name', 'newest'])
-  sort?: 'category' | 'name' | 'newest' = 'newest';
+  sort?: 'category' | 'name' | 'newest' = 'category';
 
   @IsString()
   @IsOptional()

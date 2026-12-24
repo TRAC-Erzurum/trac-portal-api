@@ -607,13 +607,21 @@ export class EquipmentService {
       pageNumber === 1 ? await this.createFacets(facetBase, query) : undefined;
     await this.applyFilters(qb, query);
     const total = await qb.getCount();
-    qb.orderBy('equipment.id', 'ASC');
     if (query.sort === 'category') {
-      qb.orderBy(
+      // With skip/take, TypeORM can only order by a raw expression through a
+      // select alias. Names keep categories together when sort orders tie.
+      qb.addSelect(
         'COALESCE(categoryParent.sortOrder, category.sortOrder)',
-        'ASC',
+        'root_sort_order',
       )
+        .addSelect(
+          'COALESCE(categoryParent.name, category.name)',
+          'root_category_name',
+        )
+        .orderBy('root_sort_order', 'ASC')
+        .addOrderBy('root_category_name', 'ASC')
         .addOrderBy('category.sortOrder', 'ASC')
+        .addOrderBy('category.name', 'ASC')
         .addOrderBy('equipment.label', 'ASC')
         .addOrderBy('equipment.id', 'ASC');
     } else if (query.sort === 'name') {
