@@ -31,7 +31,10 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { OperatorDto } from '../dto/operator.dto';
 import { ExcelParserService } from '../services/excel-parser.service';
-import { OperatorQueryDto } from '../dto/operator-query.dto';
+import {
+  OperatorQueryDto,
+  OperatorSearchSortDto,
+} from '../dto/operator-query.dto';
 import { RequestWithUser } from '../../shared/types/request.types';
 import { Express } from 'express';
 import { PortalOrBranchLeaderGuard } from '../../branch/guards/portal-or-branch-leader.guard';
@@ -72,7 +75,7 @@ export class OperatorController {
   @Roles(BranchRole.VOLUNTEER)
   searchOperators(
     @Query('q') query: string,
-    @Query('sortBy') sortBy?: 'managed' | 'attended' | 'default',
+    @Query() { sort }: OperatorSearchSortDto,
     @Query('limit', new DefaultValuePipe(10), ParseIntPipe) limit?: number,
     @Query('priorityBranchId') priorityBranchId?: string,
     @Query('date') date?: string,
@@ -80,7 +83,7 @@ export class OperatorController {
   ): Promise<OperatorSearchResult[]> {
     return this.operatorService.search(
       query,
-      sortBy || 'default',
+      sort,
       Math.min(limit, 50),
       priorityBranchId,
       req?.user?.id,
