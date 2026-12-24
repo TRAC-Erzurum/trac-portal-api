@@ -40,6 +40,7 @@ import { PortalOrBranchLeaderGuard } from '../../branch/guards/portal-or-branch-
 import { MembershipService } from '../../branch/services/membership.service';
 import { CertificateService } from '../../net/services/certificate.service';
 import { OperatorDeleteBlocker } from '../types/operator-delete-blocker.type';
+import { OwnOperatorOrVolunteerGuard } from '../guards/own-operator-or-volunteer.guard';
 
 @Controller('operator')
 export class OperatorController {
@@ -53,7 +54,8 @@ export class OperatorController {
   ) {}
 
   @Get(':id/call-signs')
-  @Roles(BranchRole.VOLUNTEER)
+  @UseGuards(OwnOperatorOrVolunteerGuard)
+  @Roles(GlobalRole.GUEST)
   getOperatorEndedCallSigns(@Param('id') id: string) {
     return this.callSignRequestService.listEndedPeriods(id);
   }
@@ -91,13 +93,15 @@ export class OperatorController {
   }
 
   @Get(':operatorId/memberships')
-  @Roles(BranchRole.VOLUNTEER)
+  @UseGuards(OwnOperatorOrVolunteerGuard)
+  @Roles(GlobalRole.GUEST)
   getOperatorMemberships(@Param('operatorId') operatorId: string) {
     return this.membershipService.getMembershipsForOperator(operatorId);
   }
 
   @Get(':id')
-  @Roles(BranchRole.VOLUNTEER)
+  @UseGuards(OwnOperatorOrVolunteerGuard)
+  @Roles(GlobalRole.GUEST)
   getOperator(
     @Param('id') id: string,
   ): Promise<Operator & { deleteBlockers: OperatorDeleteBlocker[] }> {
@@ -105,7 +109,8 @@ export class OperatorController {
   }
 
   @Get(':id/recent-nets')
-  @Roles(BranchRole.VOLUNTEER)
+  @UseGuards(OwnOperatorOrVolunteerGuard)
+  @Roles(GlobalRole.GUEST)
   getOperatorRecentNets(
     @Param('id') id: string,
     @Query('limit', new DefaultValuePipe(10), ParseIntPipe) limit: number,
@@ -121,13 +126,15 @@ export class OperatorController {
   }
 
   @Get(':id/certificates')
-  @Roles(BranchRole.VOLUNTEER)
+  @UseGuards(OwnOperatorOrVolunteerGuard)
+  @Roles(GlobalRole.GUEST)
   getOperatorCertificates(@Param('id') id: string) {
     return this.operatorService.getCertificates(id);
   }
 
   @Get(':id/certificates/download-all')
-  @Roles(BranchRole.VOLUNTEER)
+  @UseGuards(OwnOperatorOrVolunteerGuard)
+  @Roles(GlobalRole.GUEST)
   async downloadOperatorCertificates(
     @Param('id') id: string,
     @Req() req: RequestWithUser,
