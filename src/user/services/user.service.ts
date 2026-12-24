@@ -38,6 +38,8 @@ import { toMaidenhead } from '../../qth/utils/maidenhead.util';
 import { withCanonicalLocation } from '../../qth/utils/location.util';
 import { CallSignRequestService } from '../../call-sign/services/call-sign-request.service';
 
+import { FacetsDto } from '../../shared/dto/facet.dto';
+
 @Injectable()
 export class UserService {
   constructor(
@@ -774,6 +776,7 @@ export class UserService {
     total: number;
     limit: number;
     offset: number;
+    facets?: FacetsDto;
   }> {
     const limitNum = Math.min(query.limit ?? 50, 100);
     const offsetNum = query.offset ?? 0;
@@ -790,6 +793,8 @@ export class UserService {
       );
     }
 
+    const facetBase = offsetNum === 0 ? qb.clone() : undefined;
+
     if (query.hasOperator === 'true') {
       qb.andWhere('operator.id IS NOT NULL');
     } else if (query.hasOperator === 'false') {
@@ -798,8 +803,14 @@ export class UserService {
 
     const total = await qb.getCount();
 
+    if (query.sort === 'name') {
+      qb.orderBy('user.fullName', 'ASC');
+    } else {
+      qb.orderBy('user.createdAt', 'DESC');
+    }
+
     const users = await qb
-      .orderBy('user.createdAt', 'DESC')
+      .addOrderBy('user.id', 'ASC')
       .skip(offsetNum)
       .take(limitNum)
       .getMany();
@@ -816,6 +827,21 @@ export class UserService {
         : null,
     }));
 
-    return { data, total, limit: limitNum, offset: offsetNum };
+    if (!facetBase) {
+      return { data, total, limit: limitNum, offset: offsetNum };
+    }
+
+    const all = await facetBase.getCount();
+    const withOperator = await facetBase
+      .andWhere('operator.id IS NOT NULL')
+      .getCount();
+    const facets: FacetsDto = {
+      hasOperator: [
+        { value: 'true', count: withOperator },
+        { value: 'false', count: all - withOperator },
+      ],
+    };
+
+    return { data, total, limit: limitNum, offset: offsetNum, facets };
   }
 }

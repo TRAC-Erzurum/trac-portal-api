@@ -11,6 +11,10 @@ export class AdminUserListQueryDto {
   hasOperator?: 'true' | 'false';
 
   @IsOptional()
+  @IsIn(['newest', 'name'])
+  sort?: 'newest' | 'name' = 'newest';
+
+  @IsOptional()
   @Transform(({ value }) => parseInt(String(value), 10))
   limit?: number = 50;
 

@@ -19,6 +19,18 @@ import { UpdateBranchDto } from '../dto/update-branch.dto';
 import { DeleteBranchDto } from '../dto/delete-branch.dto';
 import { BranchRole, GlobalRole } from '../../auth/enums/role.enum';
 import { MembershipStatus } from '../enums/membership-status.enum';
+import { Net } from '../../net/entities/net.entity';
+import {
+  applyNetFilters,
+  applyNetSearch,
+  buildNetFacets,
+  findNetFacetRows,
+  findNetPage,
+  NetDateFilter,
+  NetSort,
+  NetStatus,
+} from '../../net/utils/net-list.util';
+import { FacetsDto } from '../../shared/dto/facet.dto';
 import { normalizeTurkishSearchTerm } from '../../shared/utils/turkish-search.util';
 import {
   isValidCallSignFormat,
@@ -200,16 +212,14 @@ export class BranchService {
       search?: string;
       pageNumber?: number;
       pageSize?: number;
+      withFacets?: boolean;
     } = {},
-  ): Promise<{ data: Branch[]; total: number }> {
+  ): Promise<{ data: Branch[]; total: number; facets?: FacetsDto }> {
     const qb = this.branchRepository
       .createQueryBuilder('branch')
       .leftJoinAndSelect('branch.callSigns', 'callSigns')
-      .orderBy('branch.name', 'ASC');
-
-    if (!options.includeInactive) {
-      qb.where('branch.isActive = :isActive', { isActive: true });
-    }
+      .orderBy('branch.name', 'ASC')
+      .addOrderBy('branch.id', 'ASC');
 
     if (options.search) {
       const searchTerm = normalizeTurkishSearchTerm(options.search);
@@ -217,6 +227,15 @@ export class BranchService {
         '(LOWER(branch.name) LIKE :search OR EXISTS (SELECT 1 FROM branch_call_signs bcs WHERE bcs."branchId" = branch.id AND LOWER(bcs."callSign") LIKE :search))',
         { search: searchTerm },
       );
+    }
+
+    const facetBase =
+      options.withFacets && (options.pageNumber ?? 1) === 1
+        ? qb.clone()
+        : undefined;
+
+    if (!options.includeInactive) {
+      qb.andWhere('branch.isActive = :isActive', { isActive: true });
     }
 
     const total = await qb.getCount();
@@ -229,7 +248,20 @@ export class BranchService {
 
     const data = await qb.getMany();
 
-    return { data, total };
+    if (!facetBase) return { data, total };
+
+    const all = await facetBase.getCount();
+    const active = await facetBase
+      .andWhere('branch.isActive = :isActive', { isActive: true })
+      .getCount();
+    const facets: FacetsDto = {
+      includeInactive: [
+        { value: 'false', count: active },
+        { value: 'true', count: all },
+      ],
+    };
+
+    return { data, total, facets };
   }
 
   async findOne(id: string): Promise<Branch> {
@@ -520,112 +552,62 @@ export class BranchService {
     branchId: string,
     opts: {
       search?: string;
-      status?: 'active' | 'pending' | 'completed' | 'cancelled';
+      status?: NetStatus;
+      dateFilter?: NetDateFilter;
+      sort?: NetSort;
       limit?: number;
       offset?: number;
     } = {},
   ): Promise<
-    any[] | { data: any[]; total: number; limit: number; offset: number }
+    | Net[]
+    | {
+        data: Net[];
+        total: number;
+        limit: number;
+        offset: number;
+        facets?: FacetsDto;
+      }
   > {
-    const { search, status, limit, offset } = opts;
-    const usePagination = limit !== undefined || offset !== undefined;
-    const limitNum = Math.min(limit ?? 50, 100);
-    const offsetNum = offset ?? 0;
-
-    // Import Net repository dynamically to avoid circular dependency
-    const { Net } = await import('../../net/entities/net.entity');
+    const { search, status, dateFilter, sort = 'newest' } = opts;
+    const usePagination = opts.limit !== undefined || opts.offset !== undefined;
+    const limit = Math.min(opts.limit ?? 50, 100);
+    const offset = opts.offset ?? 0;
     const netRepository = this.branchRepository.manager.getRepository(Net);
 
     const qb = netRepository
       .createQueryBuilder('net')
-      .leftJoinAndSelect('net.operator', 'operator')
-      .leftJoinAndSelect('operator.user', 'user')
-      .leftJoinAndSelect('net.branchCallSign', 'branchCallSign')
-      .leftJoinAndSelect('net.communicationChannels', 'communicationChannels')
-      .leftJoinAndSelect(
-        'communicationChannels.communicationChannel',
-        'channelDetails',
-      )
-      .leftJoin('net.attendees', 'attendee')
-      .addSelect('COUNT(DISTINCT attendee.id)', 'attendeeCount')
-      .where('net.branchId = :branchId', { branchId })
-      .groupBy('net.id')
-      .addGroupBy('operator.id')
-      .addGroupBy('user.id')
-      .addGroupBy('branchCallSign.id')
-      .addGroupBy('communicationChannels.id')
-      .addGroupBy('channelDetails.id')
-      .orderBy(
-        `CASE 
-          WHEN net.startedAt IS NOT NULL AND net.endedAt IS NULL THEN 0 
-          WHEN net.startedAt IS NULL AND net.endedAt IS NULL THEN 1 
-          WHEN net.startedAt IS NOT NULL AND net.endedAt IS NOT NULL THEN 2 
-          ELSE 3 
-        END`,
-        'ASC',
-      )
-      .addOrderBy('net.createdAt', 'DESC');
-
-    if (search?.trim()) {
-      const searchTerm = normalizeTurkishSearchTerm(search);
-      qb.andWhere(
-        '(LOWER(net.name) LIKE :search OR LOWER(operator.callSign) LIKE :search)',
-        { search: searchTerm },
-      );
-    }
-
-    if (status) {
-      if (status === 'active') {
-        qb.andWhere('net.startedAt IS NOT NULL AND net.endedAt IS NULL');
-      } else if (status === 'pending') {
-        qb.andWhere('net.startedAt IS NULL AND net.endedAt IS NULL');
-      } else if (status === 'completed') {
-        qb.andWhere('net.startedAt IS NOT NULL AND net.endedAt IS NOT NULL');
-      } else if (status === 'cancelled') {
-        qb.andWhere('net.startedAt IS NULL AND net.endedAt IS NOT NULL');
-      }
-    }
-
-    // Count without groupBy (TypeORM getCount() doesn't work correctly with groupBy)
-    const countQb = netRepository
-      .createQueryBuilder('net')
       .leftJoin('net.operator', 'operator')
       .where('net.branchId = :branchId', { branchId });
-    if (search?.trim()) {
-      const searchTerm = `%${search.trim().toLowerCase()}%`;
-      countQb.andWhere(
-        '(LOWER(net.name) LIKE :search OR LOWER(operator.callSign) LIKE :search)',
-        { search: searchTerm },
-      );
-    }
-    if (status) {
-      if (status === 'active') {
-        countQb.andWhere('net.startedAt IS NOT NULL AND net.endedAt IS NULL');
-      } else if (status === 'pending') {
-        countQb.andWhere('net.startedAt IS NULL AND net.endedAt IS NULL');
-      } else if (status === 'completed') {
-        countQb.andWhere(
-          'net.startedAt IS NOT NULL AND net.endedAt IS NOT NULL',
-        );
-      } else if (status === 'cancelled') {
-        countQb.andWhere('net.startedAt IS NULL AND net.endedAt IS NOT NULL');
-      }
-    }
-    const total = await countQb.getCount();
+    applyNetSearch(qb, search);
+    applyNetFilters(qb, { status, dateFilter });
 
-    if (usePagination) {
-      qb.limit(limitNum).offset(offsetNum);
-    }
+    const data = await findNetPage(
+      netRepository,
+      qb,
+      sort,
+      (pageQb) =>
+        pageQb
+          .leftJoinAndSelect('net.operator', 'operator')
+          .leftJoinAndSelect('operator.user', 'user')
+          .leftJoinAndSelect('net.branchCallSign', 'branchCallSign')
+          .leftJoinAndSelect(
+            'net.communicationChannels',
+            'communicationChannels',
+          )
+          .leftJoinAndSelect(
+            'communicationChannels.communicationChannel',
+            'channelDetails',
+          ),
+      usePagination ? { limit, offset } : undefined,
+    );
 
-    const result = await qb.getRawAndEntities();
-    const data = result.entities.map((net, index) => ({
-      ...net,
-      attendeeCount: Number(result.raw[index]?.attendeeCount || 0),
-    }));
+    if (!usePagination) return data;
 
-    if (usePagination) {
-      return { data, total, limit: limitNum, offset: offsetNum };
-    }
-    return data;
+    const total = await qb.getCount();
+    if (offset !== 0) return { data, total, limit, offset };
+
+    const rows = await findNetFacetRows(netRepository, { search, branchId });
+    const facets = buildNetFacets(rows, { status, dateFilter });
+    return { data, total, limit, offset, facets };
   }
 }

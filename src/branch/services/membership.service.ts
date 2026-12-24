@@ -30,6 +30,8 @@ import { UserService } from '../../user/services/user.service';
 import { OperatorService } from '../../operator/services/operator.service';
 import { Operator } from '../../operator/entities/operator.entity';
 import { NetScheduler } from '../../net-scheduler/entities/net-scheduler.entity';
+import { buildFacet } from '../../shared/utils/facets';
+import { FacetsDto } from '../../shared/dto/facet.dto';
 
 @Injectable()
 export class MembershipService {
@@ -492,21 +494,39 @@ export class MembershipService {
 
   async getMembersByBranch(
     branchId: string,
-    pageNumber?: number,
-    pageSize?: number,
-    search?: string,
-    role?: string,
+    query: {
+      pageNumber?: number;
+      pageSize?: number;
+      search?: string;
+      role?: BranchRole;
+      status?: 'approved' | 'pending';
+    } = {},
     userId?: string,
-  ): Promise<{ data: OperatorBranchMembership[]; total: number }> {
+    isSuperAdmin = false,
+  ): Promise<{
+    data: OperatorBranchMembership[];
+    total: number;
+    facets?: FacetsDto;
+  }> {
+    const { pageNumber, pageSize, search, role } = query;
+    const status =
+      query.status === 'pending'
+        ? MembershipStatus.PENDING
+        : MembershipStatus.APPROVED;
+
+    const canApprove =
+      isSuperAdmin ||
+      (!!userId && (await this.canActAsBranchLeaderOnBranch(userId, branchId)));
+    if (status === MembershipStatus.PENDING && !canApprove) {
+      throw new ForbiddenException('error.forbiddenDescription');
+    }
+
     const queryBuilder = this.membershipRepository
       .createQueryBuilder('membership')
       .leftJoinAndSelect('membership.operator', 'operator')
       .leftJoinAndSelect('operator.user', 'user')
       .leftJoinAndSelect('membership.branch', 'branch')
-      .where('membership.branchId = :branchId', { branchId })
-      .andWhere('membership.status = :status', {
-        status: MembershipStatus.APPROVED,
-      });
+      .where('membership.branchId = :branchId', { branchId });
 
     if (search) {
       queryBuilder.andWhere(
@@ -520,6 +540,10 @@ export class MembershipService {
       );
     }
 
+    const facetBase =
+      (pageNumber ?? 1) === 1 ? queryBuilder.clone() : undefined;
+
+    queryBuilder.andWhere('membership.status = :status', { status });
     if (role) {
       queryBuilder.andWhere('membership.role = :role', { role });
     }
@@ -535,6 +559,7 @@ export class MembershipService {
     } else {
       queryBuilder.orderBy('membership.createdAt', 'ASC');
     }
+    queryBuilder.addOrderBy('membership.id', 'ASC');
 
     if (pageNumber && pageSize) {
       queryBuilder.skip((pageNumber - 1) * pageSize).take(pageSize);
@@ -542,7 +567,29 @@ export class MembershipService {
 
     const data = await queryBuilder.getMany();
 
-    return { data, total };
+    if (!facetBase) return { data, total };
+
+    const rows = await facetBase.getMany();
+    const facets: FacetsDto = {
+      role: buildFacet(
+        rows.filter((row) => row.status === status),
+        (row) => row.role,
+        Object.values(BranchRole).map((value) => ({ value })),
+      ),
+    };
+    if (canApprove) {
+      const statuses = [MembershipStatus.APPROVED, MembershipStatus.PENDING];
+      const byRole = rows.filter(
+        (row) => statuses.includes(row.status) && (!role || row.role === role),
+      );
+      facets.status = buildFacet(
+        byRole,
+        (row) => row.status,
+        statuses.map((value) => ({ value })),
+      );
+    }
+
+    return { data, total, facets };
   }
 
   async getUserBranches(userId: string): Promise<OperatorBranchMembership[]> {
