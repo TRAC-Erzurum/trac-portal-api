@@ -17,6 +17,7 @@ import {
   addDaysToDateStr,
   classifyNetSchedulerStatus,
 } from '../../net-scheduler/utils/net-scheduler-status.util';
+import { PlanData, toPlanData } from '../../net-scheduler/utils/plan-data.util';
 import { MembershipService } from '../../branch/services/membership.service';
 import { CallSignRequestService } from '../../call-sign/services/call-sign-request.service';
 import { CallSignRequestType } from '../../call-sign/enums/call-sign-request.enum';
@@ -55,6 +56,7 @@ export interface Task {
   since?: string;
   targetId?: string;
   name?: string;
+  plan?: PlanData | null;
   callSign?: string;
   requestType?: 'registration' | 'renewal' | 'historical';
   date?: string;
@@ -205,6 +207,7 @@ export class DashboardTasksService {
         isActive: true,
         endDate: Between(today, addDaysToDateStr(today, PLAN_ENDING_DAYS)),
       },
+      relations: { branch: true, branchCallSign: true, operator: true },
       order: { endDate: 'ASC' },
     });
 
@@ -227,6 +230,7 @@ export class DashboardTasksService {
         group: 'branch',
         targetId: scheduler.id,
         name: scheduler.name,
+        plan: toPlanData(scheduler),
         date: scheduler.endDate,
       });
     }

@@ -1,8 +1,4 @@
-import {
-  attendanceHeatmap,
-  inactiveMembers,
-  participationTrend,
-} from './branch-stats.util';
+import { attendanceHeatmap, participationTrend } from './branch-stats.util';
 
 const net = (startedAt: string, ...participantIds: string[]) => ({
   startedAt: new Date(startedAt),
@@ -24,22 +20,5 @@ describe('branch stats', () => {
     expect(attendanceHeatmap(nets, now)).toEqual([
       { weekday: 2, hour: 1, netCount: 1, average: 2 },
     ]);
-  });
-
-  it('lists only old members absent for 6 months, never-joined first', () => {
-    const old = new Date('2026-01-01T00:00:00Z');
-    const members = [
-      { operatorId: 'lapsed', memberSince: old },
-      { operatorId: 'active', memberSince: old },
-      { operatorId: 'never', memberSince: old },
-      { operatorId: 'new', memberSince: new Date('2026-10-01T00:00:00Z') },
-    ];
-    const nets = [
-      net('2026-03-01T18:00:00Z', 'lapsed'),
-      net('2026-12-01T18:00:00Z', 'active'),
-    ];
-    expect(
-      inactiveMembers(members, nets, now).map((r) => r.member.operatorId),
-    ).toEqual(['never', 'lapsed']);
   });
 });

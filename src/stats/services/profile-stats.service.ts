@@ -11,6 +11,7 @@ import { LogbookService } from '../../logbook/services/logbook.service';
 import { Attendee } from '../../net/entities/attendee.entity';
 import { Net } from '../../net/entities/net.entity';
 import { NetScheduler } from '../../net-scheduler/entities/net-scheduler.entity';
+import { toPlanData } from '../../net-scheduler/utils/plan-data.util';
 import {
   addDaysToDateStr,
   classifyNetSchedulerStatus,
@@ -284,7 +285,10 @@ export class ProfileStatsService {
 
     const ids = [...own.keys()];
     const [schedulers, sessions] = await Promise.all([
-      this.schedulerRepository.find({ where: { id: In(ids) } }),
+      this.schedulerRepository.find({
+        where: { id: In(ids) },
+        relations: { branch: true, branchCallSign: true, operator: true },
+      }),
       this.netRepository.find({
         where: { schedulerId: In(ids), ...COMPLETED },
         order: { startedAt: 'ASC' },
@@ -301,10 +305,17 @@ export class ProfileStatsService {
       const planNets = sessions.filter((net) => net.schedulerId === id);
       const scheduler = schedulers.find((s) => s.id === id);
       const name = scheduler?.name ?? planNets[planNets.length - 1].name;
+      const plan = toPlanData(scheduler);
       const mine = own.get(id);
       const last = mine[mine.length - 1];
       lastAttended.set(last.id, last.startedAt.getTime());
-      series.push({ name, count: mine.length, lastNetId: last.id });
+      series.push({
+        name,
+        plan,
+        count: mine.length,
+        lastNetId: last.id,
+        lastDate: day(last),
+      });
 
       const streak = sessionStreak(
         planNets.map((net) => ({
@@ -319,6 +330,7 @@ export class ProfileStatsService {
       streaks.push({
         schedulerId: id,
         name,
+        plan,
         current: runs ? streak.current : null,
         longest: streak.longest,
         longestFrom: streak.longestFrom,

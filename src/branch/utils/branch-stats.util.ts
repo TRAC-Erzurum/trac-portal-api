@@ -87,28 +87,3 @@ export function rankParticipants(
     return { rank, ...row };
   });
 }
-
-/**
- * Members for more than 6 months without a participation in the last 6.
- * Never-participated first, then the longest absent.
- */
-export function inactiveMembers<
-  T extends { operatorId: string; memberSince: Date },
->(members: T[], nets: BranchNet[], now: Date) {
-  const cutoff = monthsBefore(now, 6);
-  return members
-    .filter((m) => m.memberSince < cutoff)
-    .map((member) => {
-      const last = nets.reduce<Date | null>(
-        (latest, net) =>
-          net.participantIds.has(member.operatorId) &&
-          (!latest || net.startedAt > latest)
-            ? net.startedAt
-            : latest,
-        null,
-      );
-      return { member, last };
-    })
-    .filter(({ last }) => !last || last < cutoff)
-    .sort((a, b) => (a.last?.getTime() ?? 0) - (b.last?.getTime() ?? 0));
-}

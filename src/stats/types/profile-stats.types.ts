@@ -1,5 +1,6 @@
 import type { ContestMetric } from '../../contest/enums/contest-metric.enum';
 import type { ContestCertificateService } from '../../contest/services/contest-certificate.service';
+import type { PlanData } from '../../net-scheduler/utils/plan-data.util';
 
 export type ContestAwardItem = Awaited<
   ReturnType<ContestCertificateService['listOperatorAwards']>
@@ -22,6 +23,8 @@ export interface ProfileCalendar {
 export interface PlanStreak {
   schedulerId: string;
   name: string;
+  /** Null when the plan no longer exists. */
+  plan: PlanData | null;
   current: number | null;
   longest: number;
   longestFrom: string;
@@ -33,7 +36,14 @@ export interface PlanStreak {
 export interface ProfileRecords {
   streaks: PlanStreak[];
   first: { netId: string; name: string; date: string } | null;
-  topSeries: { name: string; count: number; lastNetId: string } | null;
+  topSeries: {
+    name: string;
+    plan: PlanData | null;
+    count: number;
+    lastNetId: string;
+    /** Istanbul day of the last attended net. */
+    lastDate: string;
+  } | null;
   totalParticipations: number;
   managedCount: number;
   qso?: { entries: number; stations: number };

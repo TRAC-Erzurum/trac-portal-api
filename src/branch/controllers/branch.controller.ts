@@ -145,13 +145,6 @@ export class BranchController {
     return this.branchStatsService.getCommunityStats(branchId, req.user.id);
   }
 
-  @Get(':branchId/inactive-members')
-  @Roles(GlobalRole.GUEST)
-  @UseGuards(BranchAdminGuard)
-  async getInactiveMembers(@Param('branchId', ParseUUIDPipe) branchId: string) {
-    return this.branchStatsService.getInactiveMembers(branchId);
-  }
-
   @Get(':id/nets')
   async getBranchNets(
     @Param('id') id: string,
