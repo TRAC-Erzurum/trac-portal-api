@@ -12,6 +12,9 @@ import { LogbookModule } from '../logbook/logbook.module';
 import { CertificateTemplateModule } from '../certificate-template/certificate-template.module';
 import { BranchModule } from '../branch/branch.module';
 import { UserModule } from '../user/user.module';
+import { NetScheduler } from '../net-scheduler/entities/net-scheduler.entity';
+import { NetSchedulerModule } from '../net-scheduler/net-scheduler.module';
+import { LogbookEntry } from '../logbook/entities/logbook-entry.entity';
 
 @Module({
   imports: [
@@ -22,7 +25,10 @@ import { UserModule } from '../user/user.module';
       Branch,
       Operator,
       BranchCallSign,
+      NetScheduler,
+      LogbookEntry,
     ]),
+    NetSchedulerModule,
     LogbookModule,
     CertificateTemplateModule,
     BranchModule,

@@ -24,6 +24,11 @@ import { isValidBand, bandFromFrequency } from '../constants/adif-bands';
 import { normalizeMode } from '../utils/mode.util';
 import { parseAdifBuffer, adifDateTimeToUtc } from '../utils/adif-parser.util';
 import { buildFacet } from '../../shared/utils/facets';
+import { QsoLocationService } from '../../stats/services/qso-location.service';
+import {
+  LogbookSummary,
+  summarizeLogbook,
+} from '../utils/logbook-summary.util';
 
 const IMPORT_MAX_RECORDS = 1000;
 
@@ -62,6 +67,7 @@ export class LogbookService {
     @InjectRepository(Attendee)
     private readonly attendeeRepository: Repository<Attendee>,
     private readonly matchingService: LogbookMatchingService,
+    private readonly qsoLocationService: QsoLocationService,
   ) {}
 
   /** The owner's logbook: own entries plus çevrim records, unfiltered. */
@@ -199,6 +205,22 @@ export class LogbookService {
       total: filtered.length,
       ...(facets ? { facets } : {}),
     };
+  }
+
+  async summary(userId: string): Promise<LogbookSummary> {
+    const owner = await this.getOwner(userId);
+    const items = await this.findItems(owner.id);
+    const locations = await this.qsoLocationService.resolve(
+      items.map((i) => ({ callSign: i.counterpartCallSign, at: i.qsoAt })),
+    );
+    return summarizeLogbook(
+      items.map((i, n) => ({
+        status: i.status,
+        qsoAt: i.qsoAt,
+        location: locations[n],
+      })),
+      new Date(),
+    );
   }
 
   async create(
