@@ -16,7 +16,6 @@ import { CertificateRendererService } from '../../certificate-template/certifica
 import { UserService } from '../../user/services/user.service';
 import { MembershipService } from '../../branch/services/membership.service';
 import { GlobalRole } from '../../auth/enums/role.enum';
-import { extractPlainCallSign } from '../../shared/utils/call-sign.util';
 
 const MONTHS_TR = [
   'Ocak',
@@ -56,8 +55,10 @@ export class ContestCertificateService {
   ): Promise<boolean> {
     const effectiveRole = await this.userService.getEffectiveRole(userId);
     if (effectiveRole === GlobalRole.SUPER_ADMIN) return true;
-    if (award.operator?.user?.id === userId) return true;
-    if (userCallSign && extractPlainCallSign(userCallSign) === award.callSign) {
+    if (
+      award.operator?.user?.id === userId &&
+      award.operator.callSignVerified
+    ) {
       return true;
     }
     if (
