@@ -8,7 +8,7 @@ import { computeObservationStatuses } from '../../disaster/utils/observation-sta
 import { ObservationType } from '../../disaster/enums/observation-type.enum';
 import { ObservationSeverity } from '../../disaster/enums/observation-severity.enum';
 import { distanceKm } from '../../qth/utils/maidenhead.util';
-import { ownPoint } from '../utils/geo-date.util';
+import { ownPoint } from '../utils/geo.util';
 import { DashboardViewerService } from './dashboard-viewer.service';
 
 const NEARBY_KM = 50;

@@ -3,7 +3,7 @@ import {
   netState,
   selectOperations,
 } from './operations-selection.util';
-import { istanbulDay } from './geo-date.util';
+import { istanbulDay } from '../../shared/utils/istanbul-date.util';
 
 function candidate(
   name: string,

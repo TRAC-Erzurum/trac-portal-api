@@ -28,7 +28,7 @@ import {
   GlobalRole,
   isLeadershipOrSuperEffective,
 } from '../../auth/enums/role.enum';
-import { istanbulDay } from '../utils/geo-date.util';
+import { istanbulDay } from '../../shared/utils/istanbul-date.util';
 import { DashboardDisasterService } from './dashboard-disaster.service';
 import {
   DashboardViewer,

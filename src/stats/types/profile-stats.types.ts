@@ -26,6 +26,8 @@ export interface PlanStreak {
   longest: number;
   longestFrom: string;
   longestTo: string;
+  /** The plan's last 10 completed sessions, oldest first. */
+  recent: { netId: string; date: string; attended: boolean }[];
 }
 
 export interface ProfileRecords {

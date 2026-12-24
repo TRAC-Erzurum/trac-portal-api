@@ -9,7 +9,7 @@ import { classifyNetSchedulerStatus } from '../../net-scheduler/utils/net-schedu
 import { NetSchedulerService } from '../../net-scheduler/services/net-scheduler.service';
 import { BranchCommunicationChannel } from '../../communication-channel/entities/branch-communication-channel.entity';
 import { CommunicationChannelType } from '../../communication-channel/enums/communication-channel-type.enum';
-import { istanbulDay } from '../utils/geo-date.util';
+import { istanbulDay } from '../../shared/utils/istanbul-date.util';
 import {
   NetCandidate,
   NetState,

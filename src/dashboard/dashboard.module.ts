@@ -1,7 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { DashboardController } from './controllers/dashboard.controller';
-import { DashboardService } from './services/dashboard.service';
 import { DashboardViewerService } from './services/dashboard-viewer.service';
 import { DashboardOperationsService } from './services/dashboard-operations.service';
 import { DashboardDisasterService } from './services/dashboard-disaster.service';
@@ -52,12 +51,10 @@ import { UserModule } from '../user/user.module';
   ],
   controllers: [DashboardController],
   providers: [
-    DashboardService,
     DashboardViewerService,
     DashboardOperationsService,
     DashboardDisasterService,
     DashboardTasksService,
   ],
-  exports: [DashboardService],
 })
 export class DashboardModule {}

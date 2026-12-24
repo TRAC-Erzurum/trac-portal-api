@@ -16,3 +16,10 @@ export function istanbulParts(at: Date) {
   const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay() || 7;
   return { year, month, day, hour, weekday };
 }
+
+/** Calendar day (YYYY-MM-DD) of an instant in Europe/Istanbul. */
+export function istanbulDay(at: Date): string {
+  const { year, month, day } = istanbulParts(at);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${year}-${pad(month)}-${pad(day)}`;
+}

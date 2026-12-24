@@ -323,6 +323,11 @@ export class ProfileStatsService {
         longest: streak.longest,
         longestFrom: streak.longestFrom,
         longestTo: streak.longestTo,
+        recent: planNets.slice(-10).map((net) => ({
+          netId: net.id,
+          date: day(net),
+          attended: attendedIds.has(net.id),
+        })),
       });
     }
 
