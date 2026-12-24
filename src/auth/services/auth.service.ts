@@ -46,6 +46,12 @@ import {
   PasswordResetRequest,
   PasswordResetStatus,
 } from '../entities/password-reset-request.entity';
+import {
+  canProcessPasswordReset,
+  PasswordResetScope,
+} from '../utils/password-reset-scope.util';
+import { GlobalRole } from '../enums/role.enum';
+import { MembershipStatus } from '../../branch/enums/membership-status.enum';
 import * as crypto from 'crypto';
 import {
   extractPlainCallSign,
@@ -516,18 +522,77 @@ export class AuthService {
     await this.passwordResetRequestRepository.save(request);
   }
 
-  async getPendingPasswordResetRequests(): Promise<PasswordResetRequest[]> {
-    return this.passwordResetRequestRepository.find({
+  async getPendingPasswordResetRequests(
+    actorId: string,
+  ): Promise<PasswordResetRequest[]> {
+    const requests = await this.passwordResetRequestRepository.find({
       where: { status: PasswordResetStatus.PENDING },
-      relations: { operator: true },
+      relations: { operator: { user: true } },
       order: { createdAt: 'ASC' },
+    });
+
+    const actor = await this.getPasswordResetActor(actorId);
+    if (actor.isSuperAdmin) {
+      return requests;
+    }
+
+    const allowed = await Promise.all(
+      requests.map((request) =>
+        this.canProcessPasswordResetRequest(actor, request),
+      ),
+    );
+    return requests.filter((_, index) => allowed[index]);
+  }
+
+  async getPendingPasswordResetRequestsCount(actorId: string): Promise<number> {
+    const requests = await this.getPendingPasswordResetRequests(actorId);
+    return requests.length;
+  }
+
+  private async getPasswordResetActor(
+    userId: string,
+  ): Promise<PasswordResetScope['actor']> {
+    const [effectiveRole, memberships] = await Promise.all([
+      this.userService.getEffectiveRole(userId),
+      this.membershipService.getUserBranches(userId),
+    ]);
+    return {
+      userId,
+      isSuperAdmin: effectiveRole === GlobalRole.SUPER_ADMIN,
+      memberships,
+    };
+  }
+
+  private async canProcessPasswordResetRequest(
+    actor: PasswordResetScope['actor'],
+    request: PasswordResetRequest,
+  ): Promise<boolean> {
+    const memberships = request.operatorId
+      ? await this.membershipService.getMembershipsForOperator(
+          request.operatorId,
+        )
+      : [];
+    return canProcessPasswordReset({
+      actor,
+      owner: {
+        userId: request.operator?.user?.id,
+        isSuperAdmin:
+          request.operator?.user?.globalRole === GlobalRole.SUPER_ADMIN,
+        memberships: memberships.filter(
+          (m) => m.status === MembershipStatus.APPROVED,
+        ),
+      },
     });
   }
 
-  async getPendingPasswordResetRequestsCount(): Promise<number> {
-    return this.passwordResetRequestRepository.count({
-      where: { status: PasswordResetStatus.PENDING },
-    });
+  private async assertCanProcessPasswordResetRequest(
+    actorId: string,
+    request: PasswordResetRequest,
+  ): Promise<void> {
+    const actor = await this.getPasswordResetActor(actorId);
+    if (!(await this.canProcessPasswordResetRequest(actor, request))) {
+      throw new ForbiddenException('error.noPermission');
+    }
   }
 
   async approvePasswordResetRequest(
@@ -543,6 +608,8 @@ export class AuthService {
     if (!request) {
       throw new ConflictException('error.requestNotFound');
     }
+
+    await this.assertCanProcessPasswordResetRequest(adminId, request);
 
     if (!request.operator?.user) {
       throw new ConflictException('error.userNotFound');
@@ -569,11 +636,14 @@ export class AuthService {
   ): Promise<void> {
     const request = await this.passwordResetRequestRepository.findOne({
       where: { id: requestId, status: PasswordResetStatus.PENDING },
+      relations: { operator: { user: true } },
     });
 
     if (!request) {
       throw new ConflictException('error.requestNotFound');
     }
+
+    await this.assertCanProcessPasswordResetRequest(adminId, request);
 
     request.status = PasswordResetStatus.REJECTED;
     request.processedBy = adminId;
