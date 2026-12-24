@@ -15,6 +15,7 @@ import {
   addDaysToDateStr,
   classifyNetSchedulerStatus,
 } from '../../net-scheduler/utils/net-scheduler-status.util';
+import { planLabel } from '../../net-scheduler/utils/plan-label.util';
 import { Operator } from '../../operator/entities/operator.entity';
 import {
   todayIstanbul,
@@ -284,7 +285,10 @@ export class ProfileStatsService {
 
     const ids = [...own.keys()];
     const [schedulers, sessions] = await Promise.all([
-      this.schedulerRepository.find({ where: { id: In(ids) } }),
+      this.schedulerRepository.find({
+        where: { id: In(ids) },
+        relations: { branch: true, branchCallSign: true },
+      }),
       this.netRepository.find({
         where: { schedulerId: In(ids), ...COMPLETED },
         order: { startedAt: 'ASC' },
@@ -300,7 +304,9 @@ export class ProfileStatsService {
     for (const id of ids) {
       const planNets = sessions.filter((net) => net.schedulerId === id);
       const scheduler = schedulers.find((s) => s.id === id);
-      const name = scheduler?.name ?? planNets[planNets.length - 1].name;
+      const name =
+        (scheduler && planLabel(scheduler)) ||
+        planNets[planNets.length - 1].name;
       const mine = own.get(id);
       const last = mine[mine.length - 1];
       lastAttended.set(last.id, last.startedAt.getTime());
