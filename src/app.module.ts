@@ -17,7 +17,6 @@ import { RolesGuard } from './auth/guards/roles.guard';
 import { NetModule } from './net/net.module';
 import { OperatorModule } from './operator/operator.module';
 import { DashboardModule } from './dashboard/dashboard.module';
-import { InsightsModule } from './insights/insights.module';
 import { ActivityModule } from './activity/activity.module';
 import { AppController } from './app.controller';
 import { QthModule } from './qth/qth.module';
@@ -68,7 +67,6 @@ import { ContestModule } from './contest/contest.module';
     NetModule,
     OperatorModule,
     DashboardModule,
-    InsightsModule,
     ActivityModule,
     QthModule,
     BranchModule,

@@ -46,14 +46,6 @@ export interface OperatorSearchResult extends Operator {
   matchedFormerCallSign?: string;
 }
 
-export interface OperatorStats {
-  attendedNets: number;
-  managedNets: number;
-  streak: number;
-  averageReadability: number;
-  averageSignal: number;
-}
-
 export interface OperatorNetItem {
   id: string;
   name: string;
@@ -962,46 +954,6 @@ export class OperatorService {
     await this.operatorRepository.delete(id);
   }
 
-  async getStats(id: string): Promise<OperatorStats> {
-    const _operator = await this.findOne(id);
-
-    const [attendedNets, managedNets, signalReadability, streak] =
-      await Promise.all([
-        this.attendeeRepository.count({
-          where: { operator: { id } },
-        }),
-
-        this.netRepository.count({
-          where: {
-            operator: { id },
-            startedAt: Not(IsNull()),
-            endedAt: Not(IsNull()),
-          },
-        }),
-
-        this.attendeeRepository
-          .createQueryBuilder('attendee')
-          .select([
-            'ROUND(AVG(attendee.signalStrength)::numeric, 1) as "avgSignal"',
-            'ROUND(AVG(attendee.readability)::numeric, 1) as "avgReadability"',
-          ])
-          .where('attendee.operatorId = :id', { id })
-          .andWhere('attendee.signalStrength IS NOT NULL')
-          .getRawOne(),
-
-        this.calculateStreak(id),
-      ]);
-
-    return {
-      attendedNets,
-      managedNets,
-      streak,
-      averageReadability:
-        parseFloat(String(signalReadability?.avgReadability ?? 0)) || 0,
-      averageSignal: parseFloat(String(signalReadability?.avgSignal ?? 0)) || 0,
-    };
-  }
-
   async getRecentNets(
     id: string,
     limit: number = 10,
@@ -1112,36 +1064,5 @@ export class OperatorService {
       branchName: r.branchName ?? '',
       certificateTemplateId: r.certificateTemplateId ?? '',
     }));
-  }
-
-  private async calculateStreak(operatorId: string): Promise<number> {
-    const attendances = await this.attendeeRepository
-      .createQueryBuilder('attendee')
-      .leftJoinAndSelect('attendee.net', 'net')
-      .where('attendee.operatorId = :operatorId', { operatorId })
-      .andWhere('net.endedAt IS NOT NULL')
-      .orderBy('net.endedAt', 'ASC')
-      .getMany();
-
-    if (!attendances.length) return 0;
-
-    let maxStreak = 1;
-    let currentStreak = 1;
-
-    for (let i = 1; i < attendances.length; i++) {
-      const prevDate = new Date(attendances[i - 1].net.endedAt);
-      const currDate = new Date(attendances[i].net.endedAt);
-      const daysDiff =
-        (currDate.getTime() - prevDate.getTime()) / (1000 * 60 * 60 * 24);
-
-      if (daysDiff <= 7) {
-        currentStreak++;
-        maxStreak = Math.max(maxStreak, currentStreak);
-      } else {
-        currentStreak = 1;
-      }
-    }
-
-    return maxStreak;
   }
 }

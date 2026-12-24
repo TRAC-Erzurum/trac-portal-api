@@ -24,7 +24,6 @@ import { GlobalRole, BranchRole } from '../../auth/enums/role.enum';
 import { Roles } from '../../auth/decorators/roles.decorator';
 import {
   OperatorService,
-  OperatorStats,
   OperatorNetItem,
   OperatorSearchResult,
 } from '../services/operator.service';
@@ -103,12 +102,6 @@ export class OperatorController {
     @Param('id') id: string,
   ): Promise<Operator & { deleteBlockers: OperatorDeleteBlocker[] }> {
     return this.operatorService.findOneWithDeleteBlockers(id);
-  }
-
-  @Get(':id/stats')
-  @Roles(BranchRole.VOLUNTEER)
-  getOperatorStats(@Param('id') id: string): Promise<OperatorStats> {
-    return this.operatorService.getStats(id);
   }
 
   @Get(':id/recent-nets')
