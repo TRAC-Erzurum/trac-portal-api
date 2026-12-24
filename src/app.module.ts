@@ -32,6 +32,7 @@ import { OidcModule } from './oidc/oidc.module';
 import { PublishingModule } from './publishing/publishing.module';
 import { LogbookModule } from './logbook/logbook.module';
 import { ContestModule } from './contest/contest.module';
+import { StatsModule } from './stats/stats.module';
 
 @Module({
   imports: [
@@ -82,6 +83,7 @@ import { ContestModule } from './contest/contest.module';
     PublishingModule,
     LogbookModule,
     ContestModule,
+    StatsModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },

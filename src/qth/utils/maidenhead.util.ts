@@ -41,3 +41,37 @@ export function toMaidenhead(lat: number, lng: number, precision = 6): string {
   }
   return out.join('').toUpperCase();
 }
+
+export interface Point {
+  lat: number;
+  lng: number;
+}
+
+/** Centre of a 4- or 6-character locator (longer ones are cut); null if invalid. */
+export function maidenheadCentre(
+  locator: string | null | undefined,
+): Point | null {
+  const match = /^([A-R]{2})(\d{2})([A-X]{2})?/.exec(
+    (locator ?? '').trim().toUpperCase(),
+  );
+  if (!match) return null;
+  const [, field, square, sub] = match;
+  const index = (text: string, i: number) => text.charCodeAt(i) - 65;
+  let lng = index(field, 0) * 20 - 180 + Number(square[0]) * 2;
+  let lat = index(field, 1) * 10 - 90 + Number(square[1]);
+  if (!sub) return { lat: lat + 0.5, lng: lng + 1 };
+  lng += (index(sub, 0) * 5) / 60 + 2.5 / 60;
+  lat += (index(sub, 1) * 2.5) / 60 + 1.25 / 60;
+  return { lat, lng };
+}
+
+/** Great-circle distance in kilometres. */
+export function distanceKm(a: Point, b: Point): number {
+  const rad = (deg: number) => (deg * Math.PI) / 180;
+  const h =
+    Math.sin(rad(b.lat - a.lat) / 2) ** 2 +
+    Math.cos(rad(a.lat)) *
+      Math.cos(rad(b.lat)) *
+      Math.sin(rad(b.lng - a.lng) / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.sqrt(h));
+}

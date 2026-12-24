@@ -64,19 +64,17 @@ export class LogbookService {
     private readonly matchingService: LogbookMatchingService,
   ) {}
 
-  async list(userId: string, query: LogbookQueryDto) {
-    const owner = await this.getOwner(userId);
-    const pageNumber = query.pageNumber ?? 1;
-    const pageSize = query.pageSize ?? 50;
-    const skip = (pageNumber - 1) * pageSize;
-    const from = query.from ? new Date(query.from) : null;
-    const to = query.to ? new Date(query.to) : null;
-
+  /** The owner's logbook: own entries plus çevrim records, unfiltered. */
+  async findItems(
+    ownerId: string,
+    from: Date | null = null,
+    to: Date | null = null,
+  ) {
     const entryQb = this.entryRepository
       .createQueryBuilder('entry')
       .leftJoinAndSelect('entry.attendee', 'entryAttendee')
       .leftJoinAndSelect('entryAttendee.net', 'entryNet')
-      .where('entry.operatorId = :ownerId', { ownerId: owner.id });
+      .where('entry.operatorId = :ownerId', { ownerId });
     if (from) entryQb.andWhere('entry.qsoAt >= :from', { from });
     if (to) entryQb.andWhere('entry.qsoAt <= :to', { to });
 
@@ -84,7 +82,7 @@ export class LogbookService {
 
     // Çevrim records: attendees whose net has a call sign and no entry links.
     const used = await this.entryRepository.find({
-      where: { operatorId: owner.id, attendeeId: Not(IsNull()) },
+      where: { operatorId: ownerId, attendeeId: Not(IsNull()) },
       select: { attendeeId: true },
     });
     const usedIds = used.map((u) => u.attendeeId);
@@ -94,7 +92,7 @@ export class LogbookService {
       .innerJoinAndSelect('attendee.net', 'net')
       .innerJoin('attendee.operator', 'operator')
       .innerJoin('net.operator', 'netOperator')
-      .where('operator.id = :ownerId', { ownerId: owner.id })
+      .where('operator.id = :ownerId', { ownerId })
       .andWhere('netOperator.id <> operator.id')
       .andWhere('UPPER(net.callSign) <> UPPER(operator.callSign)')
       .andWhere('net.callSign IS NOT NULL')
@@ -107,10 +105,21 @@ export class LogbookService {
 
     const netRecords = await netQb.getMany();
 
-    const items = [
+    return [
       ...entries.map((e) => this.mapEntry(e)),
       ...netRecords.map((a) => this.mapNetRecord(a)),
     ];
+  }
+
+  async list(userId: string, query: LogbookQueryDto) {
+    const owner = await this.getOwner(userId);
+    const pageNumber = query.pageNumber ?? 1;
+    const pageSize = query.pageSize ?? 50;
+    const skip = (pageNumber - 1) * pageSize;
+    const from = query.from ? new Date(query.from) : null;
+    const to = query.to ? new Date(query.to) : null;
+
+    const items = await this.findItems(owner.id, from, to);
     const filtered = items.filter((item) => {
       const itemStatus =
         String(item.status) === 'NET_RECORD' ||
