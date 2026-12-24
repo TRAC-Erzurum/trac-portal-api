@@ -139,11 +139,40 @@ export class ContestCertificateService {
     };
   }
 
-  async generateAwardPdf(award: ContestAward): Promise<Buffer> {
+  private requireTemplate(award: ContestAward) {
     const template = award.certificateTemplate;
     if (!template) {
       throw new NotFoundException('error.certificateTemplateNotFound');
     }
+    return template;
+  }
+
+  /** The award, only if this user may download its certificate. */
+  async findDownloadableAward(
+    id: string,
+    userId: string,
+    userCallSign?: string,
+  ): Promise<ContestAward> {
+    const award = await this.findAwardWithRelations(id);
+    if (!(await this.canDownloadAward(award, userId, userCallSign))) {
+      throw new ForbiddenException('error.forbiddenDescription');
+    }
+    return award;
+  }
+
+  /** Same template and placeholders as the PDF, for the on-screen preview. */
+  async getPreviewData(id: string, userId: string, userCallSign?: string) {
+    const award = await this.findDownloadableAward(id, userId, userCallSign);
+    const template = this.requireTemplate(award);
+    return {
+      imagePath: template.imagePath,
+      elements: template.elements ?? [],
+      placeholders: await this.buildPlaceholders(award),
+    };
+  }
+
+  async generateAwardPdf(award: ContestAward): Promise<Buffer> {
+    const template = this.requireTemplate(award);
     const placeholders = await this.buildPlaceholders(award);
     return this.certificateRenderer.renderPdf(template, placeholders);
   }
