@@ -43,6 +43,7 @@ export class NetController {
 
   @Put(':id')
   @Roles(BranchRole.MEMBER)
+  @ManageNet('id')
   updateNet(
     @Param('id') id: string,
     @Body() updateNetDto: UpdateNetDto,
