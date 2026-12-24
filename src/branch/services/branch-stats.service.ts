@@ -11,7 +11,6 @@ import { istanbulParts } from '../../shared/utils/istanbul-date.util';
 import {
   attendanceHeatmap,
   BranchNet,
-  inactiveMembers,
   participationTrend,
   rankParticipants,
 } from '../utils/branch-stats.util';
@@ -67,24 +66,6 @@ export class BranchStatsService {
       top: ranked.filter((r) => r.count > 0).slice(0, TOP_LIMIT),
       me: me ? { rank: me.rank, callSign: me.callSign, count: me.count } : null,
     };
-  }
-
-  async getInactiveMembers(branchId: string) {
-    const [nets, members] = await this.load(branchId);
-    const candidates = members.map((m) => ({
-      operatorId: m.operatorId,
-      callSign: m.operator.callSign,
-      fullName: m.operator.fullName || null,
-      memberSince: m.processedAt ?? m.createdAt,
-    }));
-    return inactiveMembers(candidates, nets, new Date()).map(
-      ({ member, last }) => ({
-        operatorId: member.operatorId,
-        callSign: member.callSign,
-        fullName: member.fullName,
-        lastParticipation: last,
-      }),
-    );
   }
 
   /** Completed çevrims of the branch and its approved memberships. */
