@@ -16,6 +16,7 @@ import { UpdateNetSchedulerDto } from '../dto/update-net-scheduler.dto';
 import { Roles } from '../../auth/decorators/roles.decorator';
 import { GlobalRole, BranchRole } from '../../auth/enums/role.enum';
 import { RequestWithUser } from '../../shared/types/request.types';
+import { NET_SCHEDULER_STATUS_FILTERS } from '../utils/net-scheduler-status.util';
 
 @Controller('net-schedulers')
 export class NetSchedulerController {
@@ -39,14 +40,12 @@ export class NetSchedulerController {
     @Query('offset') offsetStr: string | undefined,
     @Req() req: RequestWithUser,
   ) {
-    if (
-      statusStr != null &&
-      statusStr !== 'active' &&
-      statusStr !== 'inactive'
-    ) {
+    const status = NET_SCHEDULER_STATUS_FILTERS.find(
+      (value) => value === (statusStr ?? 'current'),
+    );
+    if (!status) {
       throw new BadRequestException('error.invalidData');
     }
-    const status = statusStr === 'inactive' ? 'inactive' : 'active';
     const limit = limitStr != null ? parseInt(limitStr, 10) : undefined;
     const offset = offsetStr != null ? parseInt(offsetStr, 10) : undefined;
     return this.netSchedulerService.findAll({

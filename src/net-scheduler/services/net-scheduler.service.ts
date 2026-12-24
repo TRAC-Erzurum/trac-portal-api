@@ -26,7 +26,11 @@ import { resolveStationCallSign } from '../../net/utils/resolve-station-call-sig
 import {
   addDaysToDateStr,
   classifyNetSchedulerStatus,
+  NetSchedulerStatus,
+  NetSchedulerStatusFilter,
 } from '../utils/net-scheduler-status.util';
+import { buildFacet } from '../../shared/utils/facets';
+import { FacetsDto } from '../../shared/dto/facet.dto';
 
 /** Today in GMT+3 (Europe/Istanbul) as YYYY-MM-DD. Use for "today" in create/update/list/upcoming. */
 function getTodayGMT3(): string {
@@ -55,6 +59,29 @@ function toDateParts(dateStr: string): {
   const [y, m, d] = dateStr.split('-').map(Number);
   const date = new Date(y, m - 1, d);
   return { year: y, month: m, day: d, date };
+}
+
+/** List order of the status groups. */
+const STATUS_ORDER: readonly NetSchedulerStatus[] = [
+  'active',
+  'paused',
+  'ended',
+];
+
+/**
+ * Status group first; then by startDate (newest first), except ended plans which
+ * go by endDate first (missing endDate on top). Ties by id.
+ */
+function compareSchedulers(a: NetScheduler, b: NetScheduler): number {
+  const group = STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status);
+  if (group !== 0) return group;
+  if (a.status === 'ended') {
+    const end = (b.endDate ?? '9999-12-31').localeCompare(
+      a.endDate ?? '9999-12-31',
+    );
+    if (end !== 0) return end;
+  }
+  return b.startDate.localeCompare(a.startDate) || a.id.localeCompare(b.id);
 }
 
 @Injectable()
@@ -515,20 +542,26 @@ export class NetSchedulerService {
       branchFilter?: 'all' | 'my-branches' | 'branch';
       userId?: string;
       search?: string;
-      status?: 'active' | 'inactive';
+      status?: NetSchedulerStatusFilter;
       limit?: number;
       offset?: number;
     } = {},
   ): Promise<
     | NetScheduler[]
-    | { data: NetScheduler[]; total: number; limit: number; offset: number }
+    | {
+        data: NetScheduler[];
+        total: number;
+        limit: number;
+        offset: number;
+        facets?: FacetsDto;
+      }
   > {
     const {
       branchId,
       branchFilter = 'my-branches',
       userId,
       search,
-      status = 'active',
+      status = 'current',
       limit,
       offset,
     } = opts;
@@ -541,16 +574,7 @@ export class NetSchedulerService {
       .leftJoinAndSelect('s.branch', 'branch')
       .leftJoinAndSelect('s.operator', 'operator')
       .leftJoinAndSelect('s.branchCallSign', 'branchCallSign')
-      .leftJoinAndSelect('s.communicationChannels', 'ch')
-      .orderBy('s.startDate', 'DESC');
-    if (status === 'inactive') {
-      qb.orderBy('s.endDate', 'DESC', 'NULLS FIRST').addOrderBy(
-        's.startDate',
-        'DESC',
-      );
-    }
-
-    qb.addOrderBy('s.id', 'ASC');
+      .leftJoinAndSelect('s.communicationChannels', 'ch');
 
     if (branchId) {
       qb.andWhere('s.branchId = :branchId', { branchId });
@@ -584,22 +608,41 @@ export class NetSchedulerService {
       rows.map((r) => r.schedulerId).filter(Boolean),
     );
 
-    // active: not paused and not ended. inactive: paused or ended.
-    const filtered = list.filter((s) => {
+    for (const s of list) {
       s.status = classifyNetSchedulerStatus(
         s,
         schedulerIdsWithNets.has(s.id),
         today,
       );
-      return status === 'active'
-        ? s.status === 'active'
-        : s.status !== 'active';
-    });
+    }
+    const filtered = list
+      .filter((s) => {
+        if (status === 'all') return true;
+        if (status === 'current') return s.status !== 'ended';
+        return s.status === status;
+      })
+      .sort(compareSchedulers);
 
     if (usePagination) {
       const total = filtered.length;
       const data = filtered.slice(offsetNum, offsetNum + limitNum);
-      return { data, total, limit: limitNum, offset: offsetNum };
+      const facets: FacetsDto | undefined =
+        offsetNum === 0
+          ? {
+              status: buildFacet(
+                list,
+                (s) => s.status,
+                STATUS_ORDER.map((value) => ({ value })),
+              ),
+            }
+          : undefined;
+      return {
+        data,
+        total,
+        limit: limitNum,
+        offset: offsetNum,
+        ...(facets ? { facets } : {}),
+      };
     }
     return filtered;
   }

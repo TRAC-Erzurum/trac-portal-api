@@ -3,6 +3,17 @@ import { NetRecurrence } from '../enums/net-recurrence.enum';
 /** Computed lifecycle state of a net plan (not stored). */
 export type NetSchedulerStatus = 'active' | 'paused' | 'ended';
 
+/** Accepted `status` query values of the plan list; `current` = active + paused. */
+export const NET_SCHEDULER_STATUS_FILTERS = [
+  'current',
+  'active',
+  'paused',
+  'ended',
+  'all',
+] as const;
+export type NetSchedulerStatusFilter =
+  (typeof NET_SCHEDULER_STATUS_FILTERS)[number];
+
 /**
  * Classify a plan for `today` (YYYY-MM-DD, GMT+3).
  * - ended: endDate is before today, or it is one-time and already has a net.
