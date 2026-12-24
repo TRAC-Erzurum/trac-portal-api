@@ -5,6 +5,7 @@ import {
   Delete,
   Get,
   Param,
+  ParseUUIDPipe,
   Patch,
   Post,
   Put,
@@ -30,6 +31,7 @@ import { ManageNetGuard } from '../guards/manage-net.guard';
 import { UpdateNetDto } from '../dto/update-net.dto';
 import { StartNetDto } from '../dto/start-net.dto';
 import { NetQueryDto } from '../dto/net-query.dto';
+import { NetSummaryService } from '../services/net-summary.service';
 import { RequestWithUser } from '../../shared/types/request.types';
 
 @Controller('net')
@@ -39,6 +41,7 @@ export class NetController {
     private readonly netService: NetService,
     private readonly certificateService: CertificateService,
     private readonly reportShareService: ReportShareService,
+    private readonly netSummaryService: NetSummaryService,
   ) {}
 
   @Put(':id')
@@ -156,6 +159,14 @@ export class NetController {
       req.user.callSign,
       res,
     );
+  }
+
+  @Get(':id/summary')
+  getSummary(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: RequestWithUser,
+  ) {
+    return this.netSummaryService.getSummary(id, req.user.id);
   }
 
   @Get(':id')

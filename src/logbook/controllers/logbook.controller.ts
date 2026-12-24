@@ -34,6 +34,11 @@ export class LogbookController {
     return this.logbookService.list(req.user.id, query);
   }
 
+  @Get('summary')
+  summary(@Req() req: RequestWithUser) {
+    return this.logbookService.summary(req.user.id);
+  }
+
   @Post()
   create(@Body() dto: CreateLogbookEntryDto, @Req() req: RequestWithUser) {
     return this.logbookService.create(req.user.id, dto);
