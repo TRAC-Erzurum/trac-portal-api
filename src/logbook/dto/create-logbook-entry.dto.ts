@@ -20,7 +20,7 @@ export class CreateLogbookEntryDto {
   @IsNotEmpty()
   mode: string;
 
-  /** Optional: when omitted, the owner's call sign is used. */
+  /** Accepted for compatibility and ignored: the server resolves it from qsoAt. */
   @IsOptional()
   @IsString()
   stationCallSign?: string | null;
