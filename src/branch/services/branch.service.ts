@@ -213,13 +213,31 @@ export class BranchService {
       pageNumber?: number;
       pageSize?: number;
       withFacets?: boolean;
+      /**
+       * Viewer's approved branches. When set, the headquarters comes first,
+       * then these branches, then the rest; by name within each part.
+       */
+      ownBranchIds?: string[];
     } = {},
   ): Promise<{ data: Branch[]; total: number; facets?: FacetsDto }> {
     const qb = this.branchRepository
       .createQueryBuilder('branch')
-      .leftJoinAndSelect('branch.callSigns', 'callSigns')
-      .orderBy('branch.name', 'ASC')
-      .addOrderBy('branch.id', 'ASC');
+      .leftJoinAndSelect('branch.callSigns', 'callSigns');
+
+    if (options.ownBranchIds) {
+      qb.orderBy('branch.isHeadquarters', 'DESC');
+      if (options.ownBranchIds.length) {
+        // Ordered by select alias: TypeORM's paginated DISTINCT query cannot
+        // take a raw expression as an order key.
+        qb.addSelect(
+          'CASE WHEN branch.id IN (:...ownBranchIds) THEN 1 ELSE 0 END',
+          'own_branch_rank',
+        )
+          .addOrderBy('own_branch_rank', 'DESC')
+          .setParameter('ownBranchIds', options.ownBranchIds);
+      }
+    }
+    qb.addOrderBy('branch.name', 'ASC').addOrderBy('branch.id', 'ASC');
 
     if (options.search) {
       const searchTerm = normalizeTurkishSearchTerm(options.search);

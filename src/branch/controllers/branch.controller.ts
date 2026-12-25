@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import { BranchService } from '../services/branch.service';
 import { BranchStatsService } from '../services/branch-stats.service';
+import { MembershipService } from '../services/membership.service';
 import { CreateBranchDto } from '../dto/create-branch.dto';
 import { UpdateBranchDto } from '../dto/update-branch.dto';
 import { UpdateStatusDto } from '../dto/update-status.dto';
@@ -29,6 +30,7 @@ export class BranchController {
   constructor(
     private readonly branchService: BranchService,
     private readonly branchStatsService: BranchStatsService,
+    private readonly membershipService: MembershipService,
   ) {}
 
   @Post()
@@ -65,7 +67,12 @@ export class BranchController {
       pageNumber?: number;
       pageSize?: number;
       withFacets?: boolean;
+      ownBranchIds?: string[];
     } = {};
+
+    options.ownBranchIds = req.user.operatorId
+      ? await this.membershipService.getApprovedBranchIds(req.user.operatorId)
+      : [];
 
     // Only SUPER_ADMIN can use includeInactive and see its counts
     const isSuperAdmin = req.user.role === GlobalRole.SUPER_ADMIN;

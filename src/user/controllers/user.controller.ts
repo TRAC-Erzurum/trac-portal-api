@@ -1,3 +1,4 @@
+import { UpdateMembershipRoleDto } from '../../branch/dto/update-membership-role.dto';
 import {
   Body,
   Controller,
@@ -186,10 +187,10 @@ export class UserController {
   @Roles(GlobalRole.GUEST)
   async updateUserRole(
     @Param('id') id: string,
-    @Body('role') role: BranchRole,
+    @Body() dto: UpdateMembershipRoleDto,
     @Req() req: RequestWithUser,
   ) {
-    return this.userService.updateUserRole(id, role, req.user);
+    return this.userService.updateUserRole(id, dto.role, req.user);
   }
 
   @Post(':id/reset-password')

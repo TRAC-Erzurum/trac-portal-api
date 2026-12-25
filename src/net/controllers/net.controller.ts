@@ -1,3 +1,4 @@
+import { ChangeOperatorDto } from '../dto/change-operator.dto';
 import {
   BadRequestException,
   Body,
@@ -202,13 +203,13 @@ export class NetController {
   @ManageNet('id')
   changeOperator(
     @Param('id') id: string,
-    @Body('operatorId') operatorId: string,
+    @Body() dto: ChangeOperatorDto,
     @Req() req: RequestWithUser,
   ) {
     const isSuperAdmin = req.user.role === GlobalRole.SUPER_ADMIN;
     return this.netService.changeOperator(
       id,
-      operatorId,
+      dto.operatorId,
       req.user.email,
       isSuperAdmin,
     );

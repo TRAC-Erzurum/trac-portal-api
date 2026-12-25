@@ -11,6 +11,11 @@ import { LogbookEntry } from '../entities/logbook-entry.entity';
 import { LogbookEntrySource } from '../enums/logbook-entry-source.enum';
 import { LogbookEntryStatus } from '../enums/logbook-entry-status.enum';
 import { Operator } from '../../operator/entities/operator.entity';
+import { OperatorCallSign } from '../../operator/entities/operator-call-sign.entity';
+import {
+  periodCovers,
+  toIstanbulDate,
+} from '../../operator/utils/call-sign-period.util';
 import { Attendee } from '../../net/entities/attendee.entity';
 import { CreateLogbookEntryDto } from '../dto/create-logbook-entry.dto';
 import { UpdateLogbookEntryDto } from '../dto/update-logbook-entry.dto';
@@ -68,6 +73,8 @@ export class LogbookService {
     private readonly attendeeRepository: Repository<Attendee>,
     private readonly matchingService: LogbookMatchingService,
     private readonly qsoLocationService: QsoLocationService,
+    @InjectRepository(OperatorCallSign)
+    private readonly callSignRepository: Repository<OperatorCallSign>,
   ) {}
 
   /** The owner's logbook: own entries plus çevrim records, unfiltered. */
@@ -259,7 +266,6 @@ export class LogbookService {
     const res = await this.normalizeInput(
       owner,
       {
-        stationCallSign: entry.stationCallSign,
         counterpartCallSign:
           dto.counterpartCallSign ?? entry.counterpartCallSign,
         qsoAt: dto.qsoAt ? new Date(dto.qsoAt) : entry.qsoAt,
@@ -450,20 +456,21 @@ export class LogbookService {
     }
     const counterpartPlain = extractPlainCallSign(counterpartCallSign);
 
-    const stationCallSign =
-      (input.stationCallSign ?? '').trim().toUpperCase() || owner.callSign;
-    const stationPlain = extractPlainCallSign(stationCallSign);
-    if (stationPlain !== extractPlainCallSign(owner.callSign)) {
-      return { error: 'stationMismatch' };
-    }
-    if (counterpartPlain === stationPlain) return { error: 'selfQso' };
-
     if (!input.qsoAt) return { error: 'missingField' };
     const qsoAt = new Date(input.qsoAt);
     if (Number.isNaN(qsoAt.getTime())) return { error: 'invalidDate' };
     qsoAt.setSeconds(0, 0);
     if (qsoAt.getTime() > Date.now() + 5 * 60 * 1000)
       return { error: 'futureQso' };
+
+    const stationCallSign = await this.stationCallSignAt(owner, qsoAt);
+    const stationPlain = extractPlainCallSign(stationCallSign);
+    // An ADIF file may name the station; a record of another station is skipped.
+    const declared = (input.stationCallSign ?? '').trim().toUpperCase();
+    if (declared && extractPlainCallSign(declared) !== stationPlain) {
+      return { error: 'stationMismatch' };
+    }
+    if (counterpartPlain === stationPlain) return { error: 'selfQso' };
 
     let band = (input.band ?? '').trim().toLowerCase();
     const freq = input.frequencyMhz ?? null;
@@ -502,9 +509,21 @@ export class LogbookService {
     return { entry };
   }
 
+  /** The owner's call sign on the QSO day; the current one if none covers it. */
+  private async stationCallSignAt(
+    owner: Operator,
+    qsoAt: Date,
+  ): Promise<string> {
+    const periods = await this.callSignRepository.find({
+      where: { operatorId: owner.id },
+    });
+    const date = toIstanbulDate(qsoAt);
+    const period = periods.find((p) => periodCovers(p, date));
+    return (period?.callSign ?? owner.callSign).toUpperCase();
+  }
+
   private fromCreateDto(dto: CreateLogbookEntryDto): NormalizeInput {
     return {
-      stationCallSign: dto.stationCallSign,
       counterpartCallSign: dto.counterpartCallSign,
       qsoAt: new Date(dto.qsoAt),
       band: dto.band,

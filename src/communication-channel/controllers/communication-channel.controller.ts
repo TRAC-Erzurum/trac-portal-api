@@ -17,6 +17,7 @@ import { Public } from '../../auth/decorators/public.decorator';
 import { Roles } from '../../auth/decorators/roles.decorator';
 import { GlobalRole } from '../../auth/enums/role.enum';
 import { RequestWithUser } from '../../shared/types/request.types';
+import { AuthUser } from '../../auth/types/auth.types';
 import { CommunicationChannelType } from '../enums/communication-channel-type.enum';
 import { BranchAdminGuard } from '../../branch/guards/branch-admin.guard';
 import { BranchCommunicationChannelAdminGuard } from '../guards/branch-communication-channel-admin.guard';
@@ -40,10 +41,19 @@ function toAnonymousChannel(channel: BranchCommunicationChannel) {
   };
 }
 
+/**
+ * The full channel view follows the call sign rule of `RolesGuard`, which does
+ * not run on public routes: a guest without a call sign gets the public view.
+ */
+function seesFullChannel(user?: AuthUser): boolean {
+  return !!user && (!!user.callSign || user.role !== GlobalRole.GUEST);
+}
+
 @Controller('communication-channel')
 export class CommunicationChannelController {
   constructor(
     private readonly communicationChannelService: CommunicationChannelService,
+    private readonly membershipService: MembershipService,
   ) {}
 
   @Post()
@@ -77,6 +87,7 @@ export class CommunicationChannelController {
       city?: string;
       district?: string;
       active?: string;
+      ownBranchIds?: string[];
     } = {};
 
     if (query.branchId) {
@@ -108,20 +119,27 @@ export class CommunicationChannelController {
       hasLocation: query.hasLocation === 'true',
     });
 
-    if (req.user == null) {
+    const fullView = seesFullChannel(req.user);
+    if (!fullView) {
       options.minimalBranch = true;
     }
 
+    const operatorId = req.user?.operatorId;
+    if (operatorId && (query.sort ?? 'type') === 'type') {
+      options.ownBranchIds =
+        await this.membershipService.getApprovedBranchIds(operatorId);
+    }
+
     const result = await this.communicationChannelService.findAll(options);
-    return req.user == null
-      ? { ...result, data: result.data.map(toAnonymousChannel) }
-      : result;
+    return fullView
+      ? result
+      : { ...result, data: result.data.map(toAnonymousChannel) };
   }
 
   @Get(':id')
   @Public()
   async findOne(@Param('id') id: string, @Req() req: RequestWithUser) {
-    const minimalBranch = req.user == null;
+    const minimalBranch = !seesFullChannel(req.user);
     const channel = await this.communicationChannelService.findOne(
       id,
       minimalBranch,

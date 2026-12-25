@@ -10,7 +10,8 @@
 
 - Every request body and query uses a DTO with class-validator decorators (`@IsString()`, `@IsUUID()`, `@IsOptional()`, `@IsEnum()`, `@ValidateNested()`, ...).
 - The global `ValidationPipe` (`src/main.ts`) runs with `transform: true` and `enableImplicitConversion: true`, so query strings become numbers and booleans where the DTO types say so.
-- The pipe does **not** strip unknown properties (`whitelist` is not set). A DTO validates only the fields it declares, so services must read named fields from the DTO and never spread it into an entity.
+- The pipe runs with `whitelist: true`: a property without a class-validator decorator is dropped without an error. Decorate every property (`@Allow()` if no validator fits), and give nested objects `@ValidateNested()` and `@Type()`.
+- Services read named fields from the DTO and never spread it into an entity. Values derived from permissions go after any spread.
 - Use `@IsUUID()` for ids in DTOs. Route params use `ParseUUIDPipe` in a few places only.
 
 ## Errors

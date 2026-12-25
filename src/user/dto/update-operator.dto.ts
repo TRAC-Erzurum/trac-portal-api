@@ -1,9 +1,17 @@
-import { IsNumber, IsOptional } from 'class-validator';
+import { IsNumber, IsOptional, IsString } from 'class-validator';
 import { IsCoordinate } from '../../qth/dto/is-coordinate.decorator';
 
 export class UpdateOperatorDto {
+  @IsOptional()
+  @IsString()
   prefix?: string;
+
+  @IsOptional()
+  @IsString()
   suffix?: string;
+
+  @IsOptional()
+  @IsString()
   gridSquare?: string;
 
   @IsCoordinate()
@@ -12,8 +20,16 @@ export class UpdateOperatorDto {
   @IsCoordinate()
   longitude?: number | null;
 
+  @IsOptional()
+  @IsString()
   district?: string;
+
+  @IsOptional()
+  @IsString()
   city?: string;
+
+  @IsOptional()
+  @IsString()
   country?: string;
 
   @IsOptional()
