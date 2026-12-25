@@ -274,9 +274,9 @@ export class CommunicationChannelService {
     facets?: FacetsDto;
   }> {
     return this.findAll({
+      ...query,
       branchId,
       includeInactive,
-      ...query,
       ownBranchIds: undefined,
     });
   }

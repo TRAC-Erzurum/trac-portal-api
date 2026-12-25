@@ -1,4 +1,5 @@
 import {
+  Allow,
   IsString,
   IsUUID,
   IsArray,
@@ -18,6 +19,10 @@ import { NetSchedulerCommunicationChannelDto } from './create-net-scheduler.dto'
 
 /** startDate is immutable; omit from update. */
 export class UpdateNetSchedulerDto {
+  /** Declared so that the service can answer a sent value with an error. */
+  @Allow()
+  startDate?: string;
+
   @IsOptional()
   @IsString()
   name?: string;

@@ -10,6 +10,7 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import { HttpExceptionFilter } from './shared/filters/http-exception.filter';
 import { MulterExceptionFilter } from './shared/filters/multer-exception.filter';
 import { ClassSerializerInterceptor, ValidationPipe } from '@nestjs/common';
+import { validationPipeOptions } from './shared/config/validation-pipe.options';
 import { Reflector } from '@nestjs/core';
 import { FileStorageService } from './shared/storage';
 
@@ -118,12 +119,7 @@ async function bootstrap() {
     }
   });
 
-  app.useGlobalPipes(
-    new ValidationPipe({
-      transformOptions: { enableImplicitConversion: true },
-      transform: true,
-    }),
-  );
+  app.useGlobalPipes(new ValidationPipe(validationPipeOptions));
 
   app.useGlobalFilters(new HttpExceptionFilter(), new MulterExceptionFilter());
   app.useGlobalInterceptors(new ClassSerializerInterceptor(app.get(Reflector)));

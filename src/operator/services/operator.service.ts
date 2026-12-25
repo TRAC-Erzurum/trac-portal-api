@@ -62,6 +62,29 @@ export interface RelevanceContext {
   userNonHqBranchIds: string[];
 }
 
+// Only these fields are taken from input. Identity, relations, flags and audit
+// columns are never written from it.
+const EDITABLE_FIELDS = [
+  'fullName',
+  'city',
+  'district',
+  'country',
+  'prefix',
+  'suffix',
+  'gridSquare',
+  'latitude',
+  'longitude',
+  'dmrId',
+] as const;
+
+function pickEditableFields(
+  data: DeepPartial<Operator>,
+): DeepPartial<Operator> {
+  return Object.fromEntries(
+    EDITABLE_FIELDS.filter((key) => key in data).map((key) => [key, data[key]]),
+  );
+}
+
 @Injectable()
 export class OperatorService {
   private contextCache = new Map<
@@ -546,7 +569,7 @@ export class OperatorService {
     const trimOptional = (v: string | null | undefined) =>
       (v ?? '').trim() || undefined;
     return {
-      ...operatorData,
+      ...pickEditableFields(operatorData),
       ...resolveOperatorCoordinates(operatorData),
       callSign,
       fullName: trimOptional(operatorData.fullName),
@@ -605,27 +628,7 @@ export class OperatorService {
     }
     const trimOrNull = (v: string | null | undefined) =>
       (v ?? '').trim() || null;
-    // Only editable fields are applied. Identity, relations and other
-    // columns are never written through this path.
-    const EDITABLE_FIELDS = [
-      'fullName',
-      'city',
-      'district',
-      'country',
-      'prefix',
-      'suffix',
-      'gridSquare',
-      'latitude',
-      'longitude',
-      'dmrId',
-    ] as const;
-    const canonical = withCanonicalLocation(operatorData);
-    operatorData = Object.fromEntries(
-      EDITABLE_FIELDS.filter((key) => key in canonical).map((key) => [
-        key,
-        canonical[key],
-      ]),
-    );
+    operatorData = pickEditableFields(withCanonicalLocation(operatorData));
     const updates: DeepPartial<Operator> = {
       ...operatorData,
       updatedBy: [...(operator.updatedBy || []), updatedBy],
