@@ -12,7 +12,7 @@
 Registered in `src/app.module.ts` as `APP_GUARD` providers, in this order:
 
 1. `ThrottlerGuard`: rate limit (see `api-design.md`).
-2. `JwtAuthGuard`: requires an authenticated user, unless the route is `@Public()`.
+2. `JwtAuthGuard`: requires an authenticated user, unless the route is `@Public()`. On a `@Public()` route it sets `req.user` when the session is valid and lets the request through anonymously otherwise.
 3. `RolesGuard`: callsign check and role check.
 
 Every route is protected by default. Add `@Public()` only for routes that must be anonymous (for example `login`, `register`, and `GET /api/health`).
@@ -21,7 +21,7 @@ Every route is protected by default. Add `@Public()` only for routes that must b
 
 | Decorator | Use |
 |---|---|
-| `@Public()` | Skip JWT authentication (`auth/decorators/public.decorator.ts`) |
+| `@Public()` | Do not require authentication (`auth/decorators/public.decorator.ts`). `req.user` may still be set; `RolesGuard` does not run, so a handler that returns more to a signed-in user checks the role and call sign itself |
 | `@Roles(...roles)` | Minimum effective role required (`auth/decorators/roles.decorator.ts`) |
 | `@AllowWithoutCallsign()` | Let a user without a call sign reach this route |
 | `@CurrentUser()` | Parameter decorator returning the request user (`ICurrentUser`) |

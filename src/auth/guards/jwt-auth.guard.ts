@@ -16,9 +16,22 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
     ]);
 
     if (isPublic) {
-      return true;
+      return this.recogniseSession(context);
     }
 
     return super.canActivate(context);
+  }
+
+  /**
+   * A public route gets `req.user` when the session is valid and goes on
+   * anonymously otherwise. It never refuses the request.
+   */
+  private async recogniseSession(context: ExecutionContext): Promise<boolean> {
+    try {
+      await super.canActivate(context);
+    } catch {
+      // No session, or one that is not accepted.
+    }
+    return true;
   }
 }
