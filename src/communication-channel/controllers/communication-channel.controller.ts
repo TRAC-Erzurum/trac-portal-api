@@ -17,6 +17,8 @@ import { Public } from '../../auth/decorators/public.decorator';
 import { Roles } from '../../auth/decorators/roles.decorator';
 import { GlobalRole } from '../../auth/enums/role.enum';
 import { RequestWithUser } from '../../shared/types/request.types';
+import { AuthUser } from '../../auth/types/auth.types';
+import { OptionalViewerGuard } from '../../auth/guards/optional-viewer.guard';
 import { CommunicationChannelType } from '../enums/communication-channel-type.enum';
 import { BranchAdminGuard } from '../../branch/guards/branch-admin.guard';
 import { BranchCommunicationChannelAdminGuard } from '../guards/branch-communication-channel-admin.guard';
@@ -44,6 +46,7 @@ function toAnonymousChannel(channel: BranchCommunicationChannel) {
 export class CommunicationChannelController {
   constructor(
     private readonly communicationChannelService: CommunicationChannelService,
+    private readonly membershipService: MembershipService,
   ) {}
 
   @Post()
@@ -60,8 +63,9 @@ export class CommunicationChannelController {
 
   @Get()
   @Public()
+  @UseGuards(OptionalViewerGuard)
   async findAll(
-    @Req() req: RequestWithUser,
+    @Req() req: RequestWithUser & { viewer?: AuthUser },
     @Query() query: CommunicationChannelQueryDto,
   ) {
     const options: {
@@ -77,6 +81,7 @@ export class CommunicationChannelController {
       city?: string;
       district?: string;
       active?: string;
+      ownBranchIds?: string[];
     } = {};
 
     if (query.branchId) {
@@ -110,6 +115,12 @@ export class CommunicationChannelController {
 
     if (req.user == null) {
       options.minimalBranch = true;
+    }
+
+    const operatorId = req.viewer?.operatorId;
+    if (operatorId && (query.sort ?? 'type') === 'type') {
+      options.ownBranchIds =
+        await this.membershipService.getApprovedBranchIds(operatorId);
     }
 
     const result = await this.communicationChannelService.findAll(options);

@@ -919,6 +919,14 @@ export class MembershipService {
     });
   }
 
+  async getApprovedBranchIds(operatorId: string): Promise<string[]> {
+    const memberships = await this.membershipRepository.find({
+      select: { branchId: true },
+      where: { operatorId, status: MembershipStatus.APPROVED },
+    });
+    return memberships.map((membership) => membership.branchId);
+  }
+
   async getMembershipsForOperator(
     operatorId: string,
   ): Promise<OperatorBranchMembership[]> {

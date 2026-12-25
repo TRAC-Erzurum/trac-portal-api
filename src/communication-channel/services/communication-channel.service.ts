@@ -130,6 +130,8 @@ export class CommunicationChannelService {
       city?: string;
       district?: string;
       active?: string;
+      /** Listed first within their type in the default sort. */
+      ownBranchIds?: string[];
     } = {},
   ): Promise<{
     data: BranchCommunicationChannel[];
@@ -206,9 +208,21 @@ export class CommunicationChannelService {
         .addOrderBy('channel.district', 'ASC')
         .addOrderBy('channel.id', 'ASC');
     } else {
-      qb.orderBy('channel.type', 'ASC')
-        .addOrderBy('channel.txFrequency', 'ASC')
-        .addOrderBy('channel.id', 'ASC');
+      qb.orderBy('channel.type', 'ASC');
+      if (options.ownBranchIds?.length) {
+        // Ordered by select alias: TypeORM's paginated DISTINCT query cannot
+        // take a raw expression as an order key.
+        qb.addSelect(
+          'CASE WHEN channel.branchId IN (:...ownBranchIds) THEN 1 ELSE 0 END',
+          'own_branch_rank',
+        )
+          .addOrderBy('own_branch_rank', 'DESC')
+          .setParameter('ownBranchIds', options.ownBranchIds);
+      }
+      qb.addOrderBy('channel.txFrequency', 'ASC').addOrderBy(
+        'channel.id',
+        'ASC',
+      );
     }
 
     if (options.pageSize)
@@ -263,6 +277,7 @@ export class CommunicationChannelService {
       branchId,
       includeInactive,
       ...query,
+      ownBranchIds: undefined,
     });
   }
 
