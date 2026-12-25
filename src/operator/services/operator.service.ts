@@ -553,6 +553,8 @@ export class OperatorService {
       city: trimOptional(operatorData.city),
       district: trimOptional(operatorData.district),
       country: trimOptional(operatorData.country),
+      // A row written here has no account, so it is never verified.
+      callSignVerified: false,
       createdBy,
       updatedBy: [],
     };

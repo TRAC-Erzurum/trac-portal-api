@@ -446,7 +446,7 @@ export class CallSignRequestService {
         { id: operatorId },
         {
           user: null,
-          callSignVerified: true,
+          callSignVerified: false,
         },
       );
 

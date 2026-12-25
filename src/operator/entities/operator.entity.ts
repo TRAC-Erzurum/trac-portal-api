@@ -31,7 +31,7 @@ export class Operator extends BaseEntity {
   callSign: string;
 
   /** False until a registration request for the call sign is approved (D12). */
-  @Column({ default: true })
+  @Column({ default: false })
   callSignVerified: boolean;
 
   @Column({ nullable: true })
