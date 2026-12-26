@@ -19,6 +19,7 @@ export interface ReportShareData {
     endedAt?: string;
     operator: { callSign: string };
     branch?: { name: string; isHeadquarters?: boolean };
+    callSign: string | null;
     branchCallSign?: { callSign: string } | null;
     communicationChannels?: Array<{
       id: string;
@@ -119,6 +120,7 @@ export class ReportShareService {
       branch: net.branch
         ? { name: net.branch.name, isHeadquarters: net.branch.isHeadquarters }
         : undefined,
+      callSign: net.callSign ?? null,
       branchCallSign: net.branchCallSign
         ? { callSign: net.branchCallSign.callSign }
         : null,
