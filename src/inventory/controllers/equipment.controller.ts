@@ -12,6 +12,7 @@ import {
   UploadedFiles,
   UseInterceptors,
   BadRequestException,
+  NotFoundException,
 } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
@@ -29,6 +30,11 @@ import {
   CreateEquipmentRelationDto,
 } from '../dto';
 import { OwnerType } from '../enums/owner-type.enum';
+import { Equipment } from '../entities/equipment.entity';
+import {
+  canManageEquipment,
+  EquipmentOwnership,
+} from '../utils/equipment-access.util';
 
 @Controller('equipment')
 @Roles(BranchRole.VOLUNTEER)
@@ -53,11 +59,16 @@ export class EquipmentController {
   }
 
   @Get('branch/:branchId')
-  findByBranch(
+  async findByBranch(
     @Param('branchId') branchId: string,
     @Query() query: EquipmentQueryDto,
+    @Req() req: any,
   ) {
-    return this.equipmentService.findByBranch(branchId, query);
+    const includeHidden = await this.canManage(
+      { ownerType: OwnerType.BRANCH, branchId },
+      req,
+    );
+    return this.equipmentService.findByBranch(branchId, query, includeHidden);
   }
 
   @Get('branch/:branchId/members')
@@ -69,12 +80,22 @@ export class EquipmentController {
   }
 
   @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.equipmentService.findOne(id);
+  async findOne(@Param('id') id: string, @Req() req: any) {
+    const equipment = await this.equipmentService.findOne(id);
+    if (await this.canManage(equipment, req)) {
+      return equipment;
+    }
+    if (!equipment.isVisible) {
+      throw new NotFoundException('error.equipmentNotFound');
+    }
+    return this.withoutHiddenRelations(equipment);
   }
 
   @Post()
-  create(@Body() dto: CreateEquipmentDto, @Req() req: any) {
+  async create(@Body() dto: CreateEquipmentDto, @Req() req: any) {
+    if (!(await this.canManage(dto, req))) {
+      throw new ForbiddenException('error.noPermission');
+    }
     return this.equipmentService.create(dto, req.user.email);
   }
 
@@ -160,25 +181,34 @@ export class EquipmentController {
     if (req.user.role === GlobalRole.SUPER_ADMIN) return;
 
     const equipment = await this.equipmentService.findOne(id);
-
-    if (
-      equipment.ownerType === OwnerType.OPERATOR &&
-      equipment.operatorId === req.user.operatorId
-    ) {
-      return;
+    if (!(await this.canManage(equipment, req))) {
+      throw new ForbiddenException('error.noPermission');
     }
+  }
 
-    if (
-      equipment.ownerType === OwnerType.BRANCH &&
-      equipment.branchId &&
-      (await this.membershipService.canActAsBranchLeaderOnBranch(
-        req.user.id,
-        equipment.branchId,
-      ))
-    ) {
-      return;
-    }
+  private canManage(equipment: EquipmentOwnership, req: any): Promise<boolean> {
+    return canManageEquipment(
+      equipment,
+      {
+        isSuperAdmin: req.user.role === GlobalRole.SUPER_ADMIN,
+        operatorId: req.user.operatorId,
+      },
+      (branchId) =>
+        this.membershipService.canActAsBranchLeaderOnBranch(
+          req.user.id,
+          branchId,
+        ),
+    );
+  }
 
-    throw new ForbiddenException('error.noPermission');
+  /** Related items share the owner, so hidden ones are dropped for other viewers. */
+  private withoutHiddenRelations(equipment: Equipment): Equipment {
+    equipment.relationsAsSource = equipment.relationsAsSource?.filter(
+      (r) => r.targetEquipment?.isVisible !== false,
+    );
+    equipment.relationsAsTarget = equipment.relationsAsTarget?.filter(
+      (r) => r.sourceEquipment?.isVisible !== false,
+    );
+    return equipment;
   }
 }

@@ -110,12 +110,17 @@ export class EquipmentService {
   async findByBranch(
     branchId: string,
     query: EquipmentQueryDto,
+    includeHidden = false,
   ): Promise<{ data: Equipment[]; total: number; facets?: FacetsDto }> {
     const qb = this.createListQuery()
       .where('equipment.ownerType = :ownerType', {
         ownerType: OwnerType.BRANCH,
       })
       .andWhere('equipment.branchId = :branchId', { branchId });
+
+    if (!includeHidden) {
+      qb.andWhere('equipment.isVisible = :isVisible', { isVisible: true });
+    }
 
     return this.paginate(qb, query);
   }

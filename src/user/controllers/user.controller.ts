@@ -36,6 +36,7 @@ import { ConfigService } from '@nestjs/config';
 import { FileStorageService } from '../../shared/storage';
 import { MAX_UPLOAD_BYTES } from '../../shared/constants/upload.constants';
 import { PortalOrBranchLeaderGuard } from '../../branch/guards/portal-or-branch-leader.guard';
+import { UserOperatorManagerGuard } from '../../branch/guards/operator-manager.guard';
 import { AdminUserListQueryDto } from '../dto/admin-user-list-query.dto';
 
 @Controller('user')
@@ -194,7 +195,7 @@ export class UserController {
   }
 
   @Post(':id/reset-password')
-  @UseGuards(PortalOrBranchLeaderGuard)
+  @UseGuards(UserOperatorManagerGuard)
   @Roles(GlobalRole.GUEST)
   async adminResetPassword(
     @Param('id') id: string,
