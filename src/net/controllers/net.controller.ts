@@ -131,7 +131,7 @@ export class NetController {
   }
 
   @Get(':id/certificate/:attendeeId/preview-data')
-  @Roles(BranchRole.VOLUNTEER)
+  @Roles(GlobalRole.GUEST)
   async getCertificatePreviewData(
     @Param('id') id: string,
     @Param('attendeeId') attendeeId: string,
@@ -146,7 +146,7 @@ export class NetController {
   }
 
   @Get(':id/certificate/:attendeeId')
-  @Roles(BranchRole.VOLUNTEER)
+  @Roles(GlobalRole.GUEST)
   async getCertificate(
     @Param('id') id: string,
     @Param('attendeeId') attendeeId: string,
