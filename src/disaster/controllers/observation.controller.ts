@@ -56,10 +56,12 @@ export class ObservationController {
   async uploadPhotos(
     @Param('id') id: string,
     @UploadedFiles() files: Express.Multer.File[],
+    @Req() req: RequestWithUser,
   ) {
     if (!files?.length) {
       throw new BadRequestException('error.noFileUploaded');
     }
+    await this.observationService.assertCanAddPhotos(id, req.user);
     const filePaths: string[] = [];
     for (const file of files) {
       const filename = `${crypto.randomUUID()}${extname(file.originalname)}`;
@@ -67,7 +69,7 @@ export class ObservationController {
       await this.fileStorage.putBytes(logicalPath, file.buffer, file.mimetype);
       filePaths.push(logicalPath);
     }
-    return this.observationService.uploadPhotos(id, filePaths);
+    return this.observationService.uploadPhotos(id, filePaths, req.user);
   }
 
   @Post(':id/feedback')

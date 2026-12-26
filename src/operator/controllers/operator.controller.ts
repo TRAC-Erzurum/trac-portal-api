@@ -37,6 +37,7 @@ import {
 import { RequestWithUser } from '../../shared/types/request.types';
 import { Express } from 'express';
 import { PortalOrBranchLeaderGuard } from '../../branch/guards/portal-or-branch-leader.guard';
+import { OperatorManagerGuard } from '../../branch/guards/operator-manager.guard';
 import { MembershipService } from '../../branch/services/membership.service';
 import { CertificateService } from '../../net/services/certificate.service';
 import { OperatorDeleteBlocker } from '../types/operator-delete-blocker.type';
@@ -166,14 +167,14 @@ export class OperatorController {
   }
 
   @Delete(':id')
-  @UseGuards(PortalOrBranchLeaderGuard)
+  @UseGuards(OperatorManagerGuard)
   @Roles(GlobalRole.GUEST)
   async deleteOperator(@Param('id') id: string): Promise<void> {
     await this.operatorService.delete(id);
   }
 
   @Patch(':id')
-  @UseGuards(PortalOrBranchLeaderGuard)
+  @UseGuards(OperatorManagerGuard)
   @Roles(GlobalRole.GUEST)
   async updateOperator(
     @Param('id') id: string,

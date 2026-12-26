@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -26,6 +27,7 @@ import { isChildAllowed, isRootType } from '../constants/observation-hierarchy';
 import { isFollowUpType } from '../constants/observation-lifecycle';
 import { resolveFollowUpTarget } from '../utils/observation-follow-up.util';
 import { resolveRootObservationLocation } from '../utils/observation-location.util';
+import { canAddObservationPhotos } from '../utils/observation-photo-access.util';
 import type { ObservationConfidenceLabel } from '../utils/observation-confidence';
 import {
   computeObservationStatuses,
@@ -251,10 +253,31 @@ export class ObservationService {
     return observation;
   }
 
+  /** Throws unless `viewer` may add photos to the observation. */
+  async assertCanAddPhotos(
+    observationId: string,
+    viewer: Viewer,
+  ): Promise<void> {
+    const observation = await this.observationRepository.findOne({
+      where: { id: observationId },
+    });
+    if (!observation) {
+      throw new NotFoundException('error.notFound');
+    }
+    const allowed = await canAddObservationPhotos(observation, viewer.id, () =>
+      this.membershipService.canAdminister(observation.disasterId, viewer),
+    );
+    if (!allowed) {
+      throw new ForbiddenException('error.noPermission');
+    }
+  }
+
   async uploadPhotos(
     observationId: string,
     filePaths: string[],
+    viewer: Viewer,
   ): Promise<ObservationPhoto[]> {
+    await this.assertCanAddPhotos(observationId, viewer);
     const observation = await this.observationRepository.findOne({
       where: { id: observationId },
       relations: { photos: true },

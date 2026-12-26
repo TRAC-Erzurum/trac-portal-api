@@ -32,6 +32,7 @@ import { Operator } from '../../operator/entities/operator.entity';
 import { NetScheduler } from '../../net-scheduler/entities/net-scheduler.entity';
 import { buildFacet } from '../../shared/utils/facets';
 import { FacetsDto } from '../../shared/dto/facet.dto';
+import { canManageOperator } from '../utils/operator-management-scope.util';
 
 @Injectable()
 export class MembershipService {
@@ -693,6 +694,60 @@ export class MembershipService {
       return true;
     }
     return this.hasApprovedHeadquartersLeadership(userId);
+  }
+
+  /** See `canManageOperator` in `operator-management-scope.util.ts`. */
+  async canManageOperator(
+    actorUserId: string,
+    actorIsSuperAdmin: boolean,
+    targetOperatorId: string | null,
+  ): Promise<boolean> {
+    if (actorIsSuperAdmin) return true;
+
+    const actorOperator = await this.operatorService.findByUserId(actorUserId);
+    if (!actorOperator) return false;
+
+    const leadership = await this.membershipRepository.find({
+      where: {
+        operatorId: actorOperator.id,
+        status: MembershipStatus.APPROVED,
+        role: In([BranchRole.ADMIN, BranchRole.PRESIDENT]),
+      },
+      relations: { branch: true },
+    });
+
+    const targetMemberships = targetOperatorId
+      ? await this.membershipRepository.find({
+          where: {
+            operatorId: targetOperatorId,
+            status: In([MembershipStatus.APPROVED, MembershipStatus.PENDING]),
+          },
+        })
+      : [];
+
+    return canManageOperator({
+      actorIsSuperAdmin,
+      actorLeadership: leadership.map((m) => ({
+        branchId: m.branchId,
+        isHeadquarters: !!m.branch?.isHeadquarters,
+      })),
+      targetBranchIds: targetMemberships.map((m) => m.branchId),
+    });
+  }
+
+  /** `canManageOperator` for the operator linked to a user account. */
+  async canManageOperatorOfUser(
+    actorUserId: string,
+    actorIsSuperAdmin: boolean,
+    targetUserId: string,
+  ): Promise<boolean> {
+    if (actorIsSuperAdmin) return true;
+    const target = await this.operatorService.findByUserId(targetUserId);
+    return this.canManageOperator(
+      actorUserId,
+      actorIsSuperAdmin,
+      target?.id ?? null,
+    );
   }
 
   async getUserMemberships(
