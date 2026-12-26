@@ -4,6 +4,8 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { randomUUID } from 'crypto';
+import { extname } from 'path';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { CertificateTemplate } from './entities/certificate-template.entity';
@@ -17,6 +19,8 @@ import { ContestResult } from '../contest/entities/contest-result.entity';
 import { ContestAward } from '../contest/entities/contest-award.entity';
 import { ContestRecurrence } from '../contest/enums/contest-recurrence.enum';
 import { FileStorageService } from '../shared/storage';
+import { NetScheduler } from '../net-scheduler/entities/net-scheduler.entity';
+import { CopyCertificateTemplateDto } from './dto/copy-certificate-template.dto';
 
 @Injectable()
 export class CertificateTemplateService {
@@ -38,6 +42,8 @@ export class CertificateTemplateService {
     private readonly resultRepository: Repository<ContestResult>,
     @InjectRepository(ContestAward)
     private readonly awardRepository: Repository<ContestAward>,
+    @InjectRepository(NetScheduler)
+    private readonly schedulerRepository: Repository<NetScheduler>,
     private readonly branchService: BranchService,
     private readonly fileStorage: FileStorageService,
   ) {}
@@ -120,6 +126,61 @@ export class CertificateTemplateService {
       template.elements = this.sanitizeElements(dto.elements);
     template.updatedBy = [...(template.updatedBy || []), updatedBy];
     return this.templateRepository.save(template);
+  }
+
+  async copy(
+    id: string,
+    branchId: string,
+    dto: CopyCertificateTemplateDto,
+    createdBy: string,
+  ): Promise<CertificateTemplate> {
+    const source = await this.findOne(id, branchId);
+    const imagePath =
+      dto.imagePath && dto.imagePath !== source.imagePath
+        ? dto.imagePath
+        : await this.duplicateImage(source.imagePath);
+    const template = this.templateRepository.create({
+      name: dto.name ?? `${source.name} - kopya`,
+      imagePath,
+      branchId,
+      elements: dto.elements
+        ? this.sanitizeElements(dto.elements)
+        : source.elements,
+      createdBy,
+      updatedBy: [],
+    });
+    return this.templateRepository.save(template);
+  }
+
+  /** Copies the stored file: deleting a template deletes its image. */
+  private async duplicateImage(imagePath: string): Promise<string> {
+    const file = await this.fileStorage.getWithContentType(
+      imagePath.replace(/^\//, ''),
+    );
+    if (!file) {
+      throw new NotFoundException('error.notFound');
+    }
+    const logicalPath = `uploads/certificate-templates/${randomUUID()}${extname(imagePath)}`;
+    await this.fileStorage.putBytes(logicalPath, file.body, file.contentType);
+    return `/${logicalPath}`;
+  }
+
+  /** How many places render, or will render, this template. */
+  async getUsage(
+    templateId: string,
+  ): Promise<{ nets: number; schedulers: number; contests: number }> {
+    const where = { certificateTemplateId: templateId };
+    const [nets, schedulers, contests, awards] = await Promise.all([
+      this.netRepository.count({ where }),
+      this.schedulerRepository.count({ where }),
+      this.getContestsUsingTemplate(templateId),
+      this.awardRepository.find({ where, select: { contestId: true } }),
+    ]);
+    const contestIds = new Set([
+      ...contests.map((contest) => contest.id),
+      ...awards.map((award) => award.contestId),
+    ]);
+    return { nets, schedulers, contests: contestIds.size };
   }
 
   async getNetsUsingTemplate(

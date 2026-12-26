@@ -9,6 +9,7 @@ import { Net } from '../net/entities/net.entity';
 import { Contest } from '../contest/entities/contest.entity';
 import { ContestResult } from '../contest/entities/contest-result.entity';
 import { ContestAward } from '../contest/entities/contest-award.entity';
+import { NetScheduler } from '../net-scheduler/entities/net-scheduler.entity';
 
 @Module({
   imports: [
@@ -18,6 +19,7 @@ import { ContestAward } from '../contest/entities/contest-award.entity';
       Contest,
       ContestResult,
       ContestAward,
+      NetScheduler,
     ]),
     BranchModule,
   ],
