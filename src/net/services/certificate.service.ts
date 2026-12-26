@@ -242,6 +242,8 @@ export class CertificateService {
       operator_district: operatorDistrict,
       net_operator_callsign: netOperatorCallsign,
       net_operator_name: netOperatorName,
+      event_name: netName,
+      event_date: netDateFormatted,
       branch_name: branchName,
       branch_callsign: branchCallSign,
       net_name: netName,

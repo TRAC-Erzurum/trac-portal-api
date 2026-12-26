@@ -132,6 +132,8 @@ export class ContestCertificateService {
       branch_callsign: branchCallSign,
       contest_name: award.contest.name,
       contest_period: periodLabel,
+      event_name: award.contest.name,
+      event_date: periodLabel,
       award_rank: award.rank != null ? String(award.rank) : '',
       award_score: String(award.score),
       award_type: awardType,

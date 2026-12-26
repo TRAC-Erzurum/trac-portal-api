@@ -6,7 +6,7 @@
     "deleteOutDir": true,
     "assets": [
       {
-        "include": "assets/fonts/*.ttf",
+        "include": "assets/fonts/*.{ttf,txt}",
         "watchAssets": true
       }
     ]
