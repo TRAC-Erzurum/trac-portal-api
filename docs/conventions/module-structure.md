@@ -19,6 +19,7 @@ Feature modules, each registered in `src/app.module.ts`:
 | `publishing` | Publishing observations to external targets, delivery and retries |
 | `oidc` | API as an OpenID Connect provider (`/api/oidc`) |
 | `activity` | Activity log, fed by events |
+| `audit` | Audit log of user actions, super admin only (see `events-and-logging.md`) |
 | `dashboard`, `stats`, `qth`, `feedback` | Dashboard, statistics, location data, feedback to GitHub issues |
 | `shared` | Config, base entity, filters, storage, logging, utils, enums |
 | `config` | TypeORM CLI data source (`typeorm.config.ts`), `run-migrations.ts` |

@@ -38,3 +38,13 @@ this.eventEmitter.emit(
 - 401, 403, 404: not logged.
 - Other 4xx: logged at debug level with method and path only.
 - Responds with `{ statusCode, timestamp, path, message }`.
+
+## Audit log
+
+`audit/` records who did what, for super admins only (`GET /api/audit-logs`). It is separate from activity events and from diagnostic logging. `AuditGuard`, the first global guard, writes one `audit_logs` row when the response closes, and only when an actor is known.
+
+- Every new `POST`, `PUT`, `PATCH` or `DELETE` route is recorded automatically, with the action key `<controller>.<handler>` (`AttendeeController.create` is `attendee.create`). No route list is maintained.
+- `@AuditAction('key')`: overrides the key where the derived one is unclear; on a `GET` handler it also makes that route recorded. With `{ actorFromContext: true }` (public sign-in routes) `req.user` is ignored and no row is written unless the handler names the actor.
+- `@SkipAudit()`: leaves a mutating route out, for calls that are not made by a user.
+- `setAuditContext(res, { actorUserId?, success?, target?, skip? })`: adds to the row of the current request; the handler needs `@Res({ passthrough: true })`. `target` is merged with the route params.
+- Put identifiers only in `target`, never free text or personal data. Request and response bodies and query strings are never stored.

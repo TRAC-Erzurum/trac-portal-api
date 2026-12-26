@@ -13,6 +13,7 @@ import { ClassSerializerInterceptor, ValidationPipe } from '@nestjs/common';
 import { validationPipeOptions } from './shared/config/validation-pipe.options';
 import { Reflector } from '@nestjs/core';
 import { FileStorageService } from './shared/storage';
+import { TRUSTED_PROXY_HOPS } from './shared/config/trust-proxy';
 
 function checkEnvVars() {
   const requiredVars = [
@@ -80,6 +81,9 @@ async function bootstrap() {
           credentials: true,
         },
   );
+
+  // Three hops: Cloudflare, Traefik, nginx. `req.ip` is then the visitor.
+  app.set('trust proxy', TRUSTED_PROXY_HOPS);
 
   app.use(cookieParser(configService.get<string>('COOKIE_SECRET')));
 

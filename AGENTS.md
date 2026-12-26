@@ -68,7 +68,7 @@ Read the file for your task before you change code:
 - [docs/conventions/api-design.md](docs/conventions/api-design.md): routes, DTO validation, i18n error keys, pagination, serialization, files
 - [docs/conventions/auth-and-roles.md](docs/conventions/auth-and-roles.md): guards, `@Public`/`@Roles`/`@AllowWithoutCallsign`, role ranks, resource authorization
 - [docs/conventions/database-and-migrations.md](docs/conventions/database-and-migrations.md): entities, migration creation and safety rules
-- [docs/conventions/events-and-logging.md](docs/conventions/events-and-logging.md): activity events, diagnostic logging, what must never be logged
+- [docs/conventions/events-and-logging.md](docs/conventions/events-and-logging.md): activity events, diagnostic logging, the audit log (every new mutating route is recorded automatically), what must never be logged
 
 Key rules in short: business errors are i18n keys (`error.notFound`), not English text; routes are protected by default; the schema changes only through migrations; never log secrets.
 

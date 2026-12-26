@@ -9,6 +9,7 @@ import {
   Query,
   Res,
 } from '@nestjs/common';
+import { SkipAudit } from '../../audit/decorators/audit.decorators';
 import { SkipThrottle } from '@nestjs/throttler';
 import { Response } from 'express';
 import { Public } from '../../auth/decorators/public.decorator';
@@ -137,6 +138,7 @@ export class OidcController {
   @Public()
   // Called by client servers: one IP serves every user of that client.
   @SkipThrottle()
+  @SkipAudit()
   @Post('token')
   async token(
     @Body() body: TokenRequestDto,
@@ -199,6 +201,7 @@ export class OidcController {
 
   @Public()
   @SkipThrottle()
+  @SkipAudit()
   @Post('userinfo')
   async userinfoPost(
     @Headers('authorization') authorization: string | undefined,
