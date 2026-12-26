@@ -89,7 +89,15 @@ Unit specs are `src/**/*.spec.ts`. Run one with `yarn test <pattern>`.
 - Open a PR against `main` using `.github/pull_request_template.md`. Link the root issue with `Closes TRAC-Erzurum/trac-portal#<n>`.
 - Keep a PR to one concern. Do not mix dependency upgrades, refactors and features.
 - After the PR merges, a root-repo PR bumps this submodule pointer. Do not edit the root repo from here.
-- CI builds a Docker image on pull requests and pushes it to GHCR on `main`. Tags are not created by agents.
+- CI builds a Docker image on pull requests and pushes it to GHCR on `main`. Tags are not created by agents. Whoever cuts a release tag also updates the wiki (see User wiki).
+
+## User wiki
+
+The user knowledge base is the [GitHub Wiki of the root repo](https://github.com/TRAC-Erzurum/trac-portal/wiki), written in Turkish and describing the released version. Full rules: `docs/workflow/wiki.md` in the root repo.
+
+- Every PR that changes user-visible behaviour or permissions (an API change counts when it changes what a user can do or see) has a "Wiki" section in its description: the affected wiki pages and draft Turkish text, or "none".
+- An agent that cuts a release tag (`v0.x.y`) updates the wiki in the same job: apply the Wiki sections of the PRs merged since the previous tag and add a "Yenilikler" entry, following the root `docs/workflow/wiki.md`.
+- Draft text: formal, natural Turkish with "siz" and TDK spelling rules; "çevrim", not "net"; only what users can actually do; no super admin features, security topics, names or call signs.
 
 ## Boundaries
 
