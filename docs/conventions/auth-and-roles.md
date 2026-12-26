@@ -11,9 +11,10 @@
 
 Registered in `src/app.module.ts` as `APP_GUARD` providers, in this order:
 
-1. `ThrottlerGuard`: rate limit (see `api-design.md`).
-2. `JwtAuthGuard`: requires an authenticated user, unless the route is `@Public()`. On a `@Public()` route it sets `req.user` when the session is valid and lets the request through anonymously otherwise.
-3. `RolesGuard`: callsign check and role check.
+1. `AuditGuard`: records state-changing requests and never refuses one (see `events-and-logging.md`). It must stay first.
+2. `ThrottlerGuard`: rate limit (see `api-design.md`).
+3. `JwtAuthGuard`: requires an authenticated user, unless the route is `@Public()`. On a `@Public()` route it sets `req.user` when the session is valid and lets the request through anonymously otherwise.
+4. `RolesGuard`: callsign check and role check.
 
 Every route is protected by default. Add `@Public()` only for routes that must be anonymous (for example `login`, `register`, and `GET /api/health`).
 

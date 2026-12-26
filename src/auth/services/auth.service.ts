@@ -265,6 +265,12 @@ export class AuthService {
     );
   }
 
+  /** The account an open confirmation cookie points at, for the audit log. */
+  async getGoogleLinkUserId(token: string | undefined): Promise<string> {
+    const { user } = await this.resolveGoogleLink(token);
+    return user.id;
+  }
+
   /** The address Google proved, for the confirmation screen; nothing else. */
   async getGoogleLink(token: string | undefined): Promise<{ email: string }> {
     const { user } = await this.resolveGoogleLink(token);
@@ -483,10 +489,21 @@ export class AuthService {
     );
   }
 
-  async createPasswordResetRequest(callSign: string): Promise<void> {
+  /** The account a call sign resolves to, if any. */
+  async findUserIdByCallSign(callSign: string): Promise<string | null> {
     const plainCallSign = extractPlainCallSign((callSign ?? '').trim());
     if (!plainCallSign) {
-      return;
+      return null;
+    }
+    const operator = await this.operatorService.findByCallSign(plainCallSign);
+    return operator?.user?.id ?? null;
+  }
+
+  /** Returns the account the call sign resolves to, for the audit log. */
+  async createPasswordResetRequest(callSign: string): Promise<string | null> {
+    const plainCallSign = extractPlainCallSign((callSign ?? '').trim());
+    if (!plainCallSign) {
+      return null;
     }
 
     const existingPending = await this.passwordResetRequestRepository.findOne({
@@ -500,7 +517,7 @@ export class AuthService {
       this.logger.log(
         `Password reset request already pending for ${plainCallSign}`,
       );
-      return;
+      return this.findUserIdByCallSign(plainCallSign);
     }
 
     const operator = await this.operatorService.findByCallSign(plainCallSign);
@@ -509,7 +526,7 @@ export class AuthService {
       this.logger.warn(
         `Password reset requested for unknown call sign: ${plainCallSign}`,
       );
-      return;
+      return null;
     }
 
     const request = this.passwordResetRequestRepository.create({
@@ -520,6 +537,7 @@ export class AuthService {
     });
 
     await this.passwordResetRequestRepository.save(request);
+    return operator.user?.id ?? null;
   }
 
   async getPendingPasswordResetRequests(

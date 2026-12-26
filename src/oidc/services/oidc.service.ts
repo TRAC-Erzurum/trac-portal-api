@@ -316,6 +316,7 @@ export class OidcService {
   async getConsentContext(
     params: AuthorizationRequestDto,
     userId: string,
+    onCodeIssued?: () => void,
   ): Promise<ConsentContext> {
     const result = await this.requireRedirectable(params);
     if (result.kind === 'redirect_error') {
@@ -323,10 +324,9 @@ export class OidcService {
     }
     const { request } = result;
     if (await this.hasConsent(userId, request)) {
-      return {
-        consentRequired: false,
-        redirectTo: await this.issueCode(request, userId),
-      };
+      const redirectTo = await this.issueCode(request, userId);
+      onCodeIssued?.();
+      return { consentRequired: false, redirectTo };
     }
     return {
       consentRequired: true,

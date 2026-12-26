@@ -508,7 +508,8 @@ export class UserService {
     return this.findOne(userId);
   }
 
-  async validate(identifier: string, password: string): Promise<User> {
+  /** The account a sign-in identifier (email or call sign) points to. */
+  async findByIdentifier(identifier: string): Promise<User | null> {
     const normalizedIdentifier = normalizeTurkishText(identifier);
     let user = await this.userRepository
       .createQueryBuilder('user')
@@ -533,6 +534,12 @@ export class UserService {
           .getOne();
       }
     }
+
+    return user;
+  }
+
+  async validate(identifier: string, password: string): Promise<User> {
+    const user = await this.findByIdentifier(identifier);
 
     if (!user) {
       Logger.error(`User not found for identifier: ${identifier}`);

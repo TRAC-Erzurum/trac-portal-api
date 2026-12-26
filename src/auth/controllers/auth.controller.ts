@@ -10,6 +10,8 @@ import {
   Inject,
   Param,
 } from '@nestjs/common';
+import { AuditAction } from '../../audit/decorators/audit.decorators';
+import { setAuditContext } from '../../audit/utils/audit-context';
 import { AuthGuard } from '@nestjs/passport';
 import { AuthService } from '../services/auth.service';
 import { CaptchaService, CAPTCHA_SERVICE } from '../services/captcha.interface';
@@ -77,6 +79,25 @@ export class AuthController {
     return cookieOptions;
   }
 
+  /**
+   * Runs a sign-in step; when it fails, names the account it was aimed at as
+   * the actor of the audit row. The submitted identifier is not kept.
+   */
+  private async auditFailure<T>(
+    res: Response,
+    account: () => Promise<string | null | undefined>,
+    step: () => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await step();
+    } catch (error) {
+      setAuditContext(res, {
+        actorUserId: await account().catch((): null => null),
+      });
+      throw error;
+    }
+  }
+
   @Public()
   @Get('google')
   @UseGuards(AuthGuard('google'))
@@ -86,6 +107,7 @@ export class AuthController {
 
   @Public()
   @Get('google/callback')
+  @AuditAction('auth.googleLogin', { actorFromContext: true })
   @UseGuards(AuthGuard('google'))
   async googleAuthRedirect(
     @Req() req: RequestWithUser,
@@ -94,6 +116,7 @@ export class AuthController {
     const payload = req.user;
 
     if ('pendingGoogleLink' in payload && payload.pendingGoogleLink) {
+      setAuditContext(res, { skip: true });
       res.cookie(
         GOOGLE_LINK_COOKIE,
         this.authService.createGoogleLinkToken(payload),
@@ -107,6 +130,7 @@ export class AuthController {
     }
 
     if ('pendingSso' in payload && payload.pendingSso) {
+      setAuditContext(res, { skip: true });
       const pending = payload;
       (
         req as Request & { session: { pendingSso?: unknown } }
@@ -131,6 +155,7 @@ export class AuthController {
 
     const { access_token } = this.authService.login(payload as AuthUser);
     res.cookie('auth_token', access_token, this.getCookieOptions());
+    setAuditContext(res, { actorUserId: (payload as AuthUser).id });
     res.redirect('/');
   }
 
@@ -142,17 +167,25 @@ export class AuthController {
 
   @Public()
   @Post('google-link/confirm-password')
+  @AuditAction('auth.googleLinkWithPassword', { actorFromContext: true })
   async confirmGoogleLinkWithPassword(
     @Body() dto: ConfirmGoogleLinkPasswordDto,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
     @Ip() ip: string,
   ) {
-    await this.captchaService.verify(dto.captchaToken, ip);
-    const authUser = await this.authService.confirmGoogleLinkWithPassword(
-      this.googleLinkToken(req),
-      dto.password,
+    const authUser = await this.auditFailure(
+      res,
+      () => this.authService.getGoogleLinkUserId(this.googleLinkToken(req)),
+      async () => {
+        await this.captchaService.verify(dto.captchaToken, ip);
+        return this.authService.confirmGoogleLinkWithPassword(
+          this.googleLinkToken(req),
+          dto.password,
+        );
+      },
     );
+    setAuditContext(res, { actorUserId: authUser.id });
     this.clearGoogleLinkCookie(res);
     const { access_token } = this.authService.login(authUser);
     res.cookie('auth_token', access_token, this.getCookieOptions());
@@ -161,16 +194,22 @@ export class AuthController {
 
   @Public()
   @Post('google-link/set-password')
+  @AuditAction('auth.googleLinkWithNewPassword', { actorFromContext: true })
   async confirmGoogleLinkWithNewPassword(
     @Body() dto: SetGoogleLinkPasswordDto,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const { access_token } =
-      await this.authService.confirmGoogleLinkWithNewPassword(
-        this.googleLinkToken(req),
-        dto.newPassword,
-      );
+    const { access_token, user } = await this.auditFailure(
+      res,
+      () => this.authService.getGoogleLinkUserId(this.googleLinkToken(req)),
+      () =>
+        this.authService.confirmGoogleLinkWithNewPassword(
+          this.googleLinkToken(req),
+          dto.newPassword,
+        ),
+    );
+    setAuditContext(res, { actorUserId: user.id });
     this.clearGoogleLinkCookie(res);
     res.cookie('auth_token', access_token, this.getCookieOptions());
     return { isTemporaryPassword: false };
@@ -229,6 +268,7 @@ export class AuthController {
   }
 
   @Get('logout')
+  @AuditAction('auth.logout')
   @AllowWithoutCallsign()
   logout(@Res({ passthrough: true }) res: Response) {
     const { maxAge, ...clearOptions } = this.getCookieOptions();
@@ -257,6 +297,7 @@ export class AuthController {
 
   @Public()
   @Post('complete-sso-registration')
+  @AuditAction('auth.ssoRegister', { actorFromContext: true })
   async completeSsoRegistration(
     @Body() dto: CompleteSsoRegistrationDto,
     @Req() req: Request & { session: { pendingSso?: Record<string, unknown> } },
@@ -280,6 +321,7 @@ export class AuthController {
       dto,
     );
 
+    setAuditContext(res, { actorUserId: authUser.id });
     delete req.session.pendingSso;
 
     const { access_token } = this.authService.login(authUser);
@@ -295,6 +337,7 @@ export class AuthController {
 
   @Public()
   @Post('register')
+  @AuditAction('auth.register', { actorFromContext: true })
   async register(
     @Body() dto: RegisterDto,
     @Res({ passthrough: true }) res: Response,
@@ -307,6 +350,7 @@ export class AuthController {
       dto.email,
       dto.password,
     );
+    setAuditContext(res, { actorUserId: authUser.id });
 
     const { access_token } = this.authService.login(authUser);
     res.cookie('auth_token', access_token, this.getCookieOptions());
@@ -314,17 +358,21 @@ export class AuthController {
 
   @Public()
   @Post('login')
+  @AuditAction('auth.login', { actorFromContext: true })
   async login(
     @Body() dto: LoginDto,
     @Res({ passthrough: true }) res: Response,
     @Ip() ip: string,
   ) {
-    await this.captchaService.verify(dto.captchaToken, ip);
-
-    const authUser = await this.authService.validateLocalUser(
-      dto.identifier,
-      dto.password,
+    const authUser = await this.auditFailure(
+      res,
+      async () => (await this.userService.findByIdentifier(dto.identifier))?.id,
+      async () => {
+        await this.captchaService.verify(dto.captchaToken, ip);
+        return this.authService.validateLocalUser(dto.identifier, dto.password);
+      },
     );
+    setAuditContext(res, { actorUserId: authUser.id });
 
     const { access_token } = this.authService.login(authUser);
     res.cookie('auth_token', access_token, this.getCookieOptions());
@@ -333,12 +381,21 @@ export class AuthController {
 
   @Public()
   @Post('password-reset-request')
+  @AuditAction('auth.passwordResetRequest', { actorFromContext: true })
   async passwordResetRequest(
     @Body() dto: PasswordResetRequestDto,
+    @Res({ passthrough: true }) res: Response,
     @Ip() ip: string,
   ) {
-    await this.captchaService.verify(dto.captchaToken, ip);
-    await this.authService.createPasswordResetRequest(dto.callSign);
+    const actorUserId = await this.auditFailure(
+      res,
+      () => this.authService.findUserIdByCallSign(dto.callSign),
+      async () => {
+        await this.captchaService.verify(dto.captchaToken, ip);
+        return this.authService.createPasswordResetRequest(dto.callSign);
+      },
+    );
+    setAuditContext(res, { actorUserId });
     return { message: 'Talebiniz alındı' };
   }
 

@@ -33,6 +33,8 @@ import { PublishingModule } from './publishing/publishing.module';
 import { LogbookModule } from './logbook/logbook.module';
 import { ContestModule } from './contest/contest.module';
 import { StatsModule } from './stats/stats.module';
+import { AuditModule } from './audit/audit.module';
+import { AuditGuard } from './audit/guards/audit.guard';
 
 @Module({
   imports: [
@@ -84,8 +86,11 @@ import { StatsModule } from './stats/stats.module';
     LogbookModule,
     ContestModule,
     StatsModule,
+    AuditModule,
   ],
   providers: [
+    // First, so it sees the requests the other guards refuse.
+    { provide: APP_GUARD, useClass: AuditGuard },
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
