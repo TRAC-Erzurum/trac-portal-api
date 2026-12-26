@@ -7,6 +7,9 @@
 ## What changed
 <!-- Main files, modules, endpoints or migrations touched. -->
 
+## Wiki
+<!-- User-visible or permission changes: affected wiki pages and draft Turkish text; otherwise "none". -->
+
 ## Verify
 <!-- Output of `yarn verify` (pass/fail and anything notable). -->
 - [ ] `yarn verify` passes locally
