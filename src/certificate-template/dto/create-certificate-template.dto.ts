@@ -8,8 +8,13 @@ import {
   ValidateNested,
   IsNumber,
   IsOptional,
+  IsBoolean,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import {
+  CERTIFICATE_FONT_KEYS,
+  type CertificateFontKey,
+} from '../certificate-fonts';
 
 export class CertificateTemplateElementDto {
   @IsString()
@@ -52,6 +57,14 @@ export class CertificateTemplateElementDto {
   @IsString()
   @IsNotEmpty()
   color: string;
+
+  @IsIn(CERTIFICATE_FONT_KEYS)
+  @IsOptional()
+  fontFamily?: CertificateFontKey;
+
+  @IsBoolean()
+  @IsOptional()
+  bold?: boolean;
 }
 
 export class CreateCertificateTemplateDto {

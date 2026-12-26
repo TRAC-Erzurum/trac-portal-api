@@ -1,6 +1,7 @@
 import { Column, Entity, ManyToOne, JoinColumn } from 'typeorm';
 import { BaseEntity } from '../../shared/entities/base.entity';
 import { Branch } from '../../branch/entities/branch.entity';
+import type { CertificateFontKey } from '../certificate-fonts';
 
 @Entity('certificate_templates')
 export class CertificateTemplate extends BaseEntity {
@@ -32,4 +33,6 @@ export interface CertificateTemplateElement {
   textAlign?: 'left' | 'center' | 'right';
   fontSize: number;
   color: string;
+  fontFamily?: CertificateFontKey;
+  bold?: boolean;
 }

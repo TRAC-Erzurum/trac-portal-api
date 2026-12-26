@@ -87,6 +87,8 @@ export class CertificateTemplateService {
         el.textAlign ?? CertificateTemplateService.DEFAULT_ELEMENT_TEXT_ALIGN,
       fontSize: el.fontSize,
       color: el.color,
+      fontFamily: el.fontFamily,
+      bold: el.bold,
     }));
   }
 

@@ -6,9 +6,11 @@ import { PDFDocument, rgb, RGB, type PDFFont } from 'pdf-lib';
 import { FileStorageService } from '../shared/storage';
 import type { CertificateTemplateElement } from './entities/certificate-template.entity';
 import {
-  CERTIFICATE_EMBEDDED_FONT_FILE,
+  CERTIFICATE_FONT_FILES,
+  getCertificateFontFile,
   getCertificateFontsDir,
 } from './certificate-fonts';
+import { fitFontSize, resolveElementText } from './certificate-layout';
 
 const fontkit = (fk as any).default ?? fk;
 const DEFAULT_ELEMENT_BOX_WIDTH = 40;
@@ -21,15 +23,17 @@ const DEFAULT_ELEMENT_TEXT_ALIGN: 'left' | 'center' | 'right' = 'left';
  */
 @Injectable()
 export class CertificateRendererService implements OnModuleInit {
-  private certificateFontBytes: Buffer;
+  private readonly fontBytes = new Map<string, Buffer>();
 
   constructor(private readonly fileStorage: FileStorageService) {}
 
   onModuleInit(): void {
     const dir = getCertificateFontsDir();
-    this.certificateFontBytes = readFileSync(
-      join(dir, CERTIFICATE_EMBEDDED_FONT_FILE),
-    );
+    for (const { regular, bold } of Object.values(CERTIFICATE_FONT_FILES)) {
+      for (const file of bold ? [regular, bold] : [regular]) {
+        this.fontBytes.set(file, readFileSync(join(dir, file)));
+      }
+    }
   }
 
   private parseColor(hexOrName: string): RGB {
@@ -43,6 +47,27 @@ export class CertificateRendererService implements OnModuleInit {
     return rgb(0, 0, 0);
   }
 
+  /**
+   * With `subset: false` pdf-lib writes widths only for glyphs that have their
+   * own code point, so ligatures and contextual alternates (heavy in the script
+   * fonts) would be drawn with a wrong advance. Add the glyphs the texts use.
+   */
+  private includeShapedGlyphs(font: PDFFont, texts: string[]): void {
+    const embedder = (font as any).embedder;
+    const glyphs = new Map<number, unknown>(
+      embedder.glyphCache.access().map((g: { id: number }) => [g.id, g]),
+    );
+    for (const text of texts) {
+      for (const glyph of embedder.font.layout(text).glyphs) {
+        if (!glyphs.has(glyph.id)) glyphs.set(glyph.id, glyph);
+      }
+    }
+    const sorted = [...glyphs.entries()]
+      .sort(([a], [b]) => a - b)
+      .map(([, glyph]) => glyph);
+    embedder.glyphCache = { access: () => sorted };
+  }
+
   /** Optional imageBytes avoids re-reading the template file for many PDFs. */
   async renderPdf(
     template: { imagePath: string; elements: CertificateTemplateElement[] },
@@ -53,9 +78,7 @@ export class CertificateRendererService implements OnModuleInit {
       imageBytes ?? (await this.fileStorage.getBytes(template.imagePath));
     const pdfDoc = await PDFDocument.create();
     pdfDoc.registerFontkit(fontkit);
-    const font: PDFFont = await pdfDoc.embedFont(this.certificateFontBytes, {
-      subset: false,
-    });
+    const fonts = new Map<string, { font: PDFFont; texts: string[] }>();
 
     const isPng =
       template.imagePath.toLowerCase().endsWith('.png') ||
@@ -70,13 +93,19 @@ export class CertificateRendererService implements OnModuleInit {
 
     const REFERENCE_HEIGHT = 300;
     for (const el of template.elements || []) {
-      const text =
-        el.type === 'placeholder' && el.placeholderKey
-          ? (placeholders[el.placeholderKey] ?? el.placeholderKey)
-          : el.type === 'static' && el.content
-            ? el.content
-            : '';
+      const text = resolveElementText(el, placeholders);
       if (!text) continue;
+      const fontFile = getCertificateFontFile(el.fontFamily, el.bold);
+      let used = fonts.get(fontFile);
+      if (!used) {
+        const embedded = await pdfDoc.embedFont(this.fontBytes.get(fontFile), {
+          subset: false,
+        });
+        used = { font: embedded, texts: [] };
+        fonts.set(fontFile, used);
+      }
+      const { font } = used;
+      used.texts.push(text);
       const color = this.parseColor(el.color || '#000000');
       const boxWidthPercent = el.boxWidth ?? DEFAULT_ELEMENT_BOX_WIDTH;
       const boxHeightPercent = el.boxHeight ?? DEFAULT_ELEMENT_BOX_HEIGHT;
@@ -87,7 +116,12 @@ export class CertificateRendererService implements OnModuleInit {
       const boxWidthPx = (boxWidthPercent / 100) * width;
       const boxHeightPx = (boxHeightPercent / 100) * height;
 
-      const fontSizePx = (el.fontSize || 12) * (height / REFERENCE_HEIGHT);
+      const setSizePx = (el.fontSize || 12) * (height / REFERENCE_HEIGHT);
+      const fontSizePx = fitFontSize(
+        setSizePx,
+        font.widthOfTextAtSize(text, setSizePx),
+        boxWidthPx,
+      );
       const textWidth = font.widthOfTextAtSize(text, fontSizePx);
       const alignedX =
         textAlign === 'center'
@@ -105,6 +139,10 @@ export class CertificateRendererService implements OnModuleInit {
         font,
         color,
       });
+    }
+
+    for (const { font, texts } of fonts.values()) {
+      this.includeShapedGlyphs(font, texts);
     }
 
     const pdfBytes = await pdfDoc.save();
