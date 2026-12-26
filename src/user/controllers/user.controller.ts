@@ -90,6 +90,7 @@ export class UserController {
   }
 
   @Patch()
+  @AllowWithoutCallsign()
   async updateUser(
     @CurrentUser() user: ICurrentUser,
     @Body() dto: UpdateUserDto,
@@ -99,6 +100,7 @@ export class UserController {
   }
 
   @Post('change-password')
+  @AllowWithoutCallsign()
   async changePassword(
     @CurrentUser() user: ICurrentUser,
     @Body() dto: ChangePasswordDto,
@@ -123,6 +125,7 @@ export class UserController {
   }
 
   @Post('upload')
+  @AllowWithoutCallsign()
   @UseInterceptors(
     FileInterceptor('file', {
       storage: memoryStorage(),
@@ -166,6 +169,7 @@ export class UserController {
   }
 
   @Delete('picture')
+  @AllowWithoutCallsign()
   async deleteProfilePicture(
     @CurrentUser() user: ICurrentUser,
     @Req() req: RequestWithUser,
