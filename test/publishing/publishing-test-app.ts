@@ -21,6 +21,7 @@ import {
   Disaster,
   DisasterMembership,
   Observation,
+  ObservationFeedback,
   ObservationPhoto,
 } from '../../src/disaster/entities';
 import { DisasterAdminGuard } from '../../src/disaster/guards/disaster-admin.guard';
@@ -235,6 +236,10 @@ export async function createPublishingTestApp(): Promise<PublishingTestApp> {
       {
         provide: getRepositoryToken(ObservationPhoto),
         useValue: repos.photos,
+      },
+      {
+        provide: getRepositoryToken(ObservationFeedback),
+        useValue: new CountingRepository(),
       },
       { provide: getRepositoryToken(User), useValue: new CountingRepository() },
       { provide: getRepositoryToken(PublishTarget), useValue: repos.targets },

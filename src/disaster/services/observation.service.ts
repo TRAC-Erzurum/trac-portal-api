@@ -20,6 +20,8 @@ import { PublicationService } from '../../publishing/services/publication.servic
 import { Observation } from '../entities/observation.entity';
 import { ObservationType } from '../enums/observation-type.enum';
 import { ObservationPhoto } from '../entities/observation-photo.entity';
+import { ObservationFeedback } from '../entities/observation-feedback.entity';
+import { ObservationFeedbackType } from '../enums/observation-feedback-type.enum';
 import { CreateObservationDto } from '../dto/create-observation.dto';
 import { ObservationQueryDto } from '../dto/observation-query.dto';
 import { SimilarObservationQueryDto } from '../dto/similar-observation-query.dto';
@@ -55,6 +57,8 @@ export class ObservationService {
     private readonly photoRepository: Repository<ObservationPhoto>,
     @InjectRepository(User)
     private readonly userRepository: Repository<User>,
+    @InjectRepository(ObservationFeedback)
+    private readonly feedbackRepository: Repository<ObservationFeedback>,
     private readonly disasterService: DisasterService,
     private readonly membershipService: DisasterMembershipService,
     private readonly scoringService: ObservationScoringService,
@@ -85,6 +89,7 @@ export class ObservationService {
         groupStatus: ObservationStatus | null;
         reporterCallSign: string | null;
         reporterEmail: string | null;
+        myFeedback: ObservationFeedbackType | null;
       }
     >
   > {
@@ -146,6 +151,8 @@ export class ObservationService {
       observations.forEach(hideReporterIdentity);
     }
 
+    const myFeedbacks = await this.findViewerFeedbacks(observations, viewer);
+
     const ranked = observations
       .filter(
         (observation) => !query.rootOnly || !observation.parentObservationId,
@@ -178,6 +185,7 @@ export class ObservationService {
           groupStatus: derived.groupStatus,
           reporterCallSign: reporter?.callSign ?? null,
           reporterEmail: isAdmin ? (reporter?.email ?? null) : null,
+          myFeedback: myFeedbacks.get(observation.id) ?? null,
         };
       });
 
@@ -228,7 +236,7 @@ export class ObservationService {
     return similar;
   }
 
-  async findOneWithChildren(id: string, viewer: Viewer): Promise<Observation> {
+  async findOneWithChildren(id: string, viewer: Viewer) {
     const observation = await this.observationRepository.findOne({
       where: { id },
       relations: { children: { photos: true }, photos: true },
@@ -250,7 +258,36 @@ export class ObservationService {
       [observation, ...observation.children].forEach(hideReporterIdentity);
     }
 
-    return observation;
+    const myFeedbacks = await this.findViewerFeedbacks(
+      [observation, ...observation.children],
+      viewer,
+    );
+    const withMyFeedback = (item: Observation) => ({
+      ...item,
+      myFeedback: myFeedbacks.get(item.id) ?? null,
+    });
+
+    return {
+      ...withMyFeedback(observation),
+      children: observation.children.map(withMyFeedback),
+    };
+  }
+
+  /** The viewer's own vote per observation id, loaded in one query. */
+  private async findViewerFeedbacks(
+    observations: Observation[],
+    viewer: Viewer,
+  ): Promise<Map<string, ObservationFeedbackType>> {
+    if (observations.length === 0) {
+      return new Map();
+    }
+    const feedbacks = await this.feedbackRepository.find({
+      where: {
+        userId: viewer.id,
+        observationId: In(observations.map((o) => o.id)),
+      },
+    });
+    return new Map(feedbacks.map((f) => [f.observationId, f.type]));
   }
 
   /** Throws unless `viewer` may add photos to the observation. */
