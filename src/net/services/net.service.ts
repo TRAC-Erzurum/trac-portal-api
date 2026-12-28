@@ -46,6 +46,7 @@ import {
 } from '../utils/net-list.util';
 import { buildFacet } from '../../shared/utils/facets';
 import { FacetsDto } from '../../shared/dto/facet.dto';
+import { assertNoPersonalStations } from '../../communication-channel/utils/personal-station.util';
 
 @Injectable()
 export class NetService {
@@ -129,6 +130,10 @@ export class NetService {
         'error.atLeastOneCommunicationChannelRequired',
       );
     }
+    await assertNoPersonalStations(
+      this.netCommunicationChannelRepository.manager,
+      createNetDto.communicationChannels,
+    );
 
     // Create net
     const net = new Net();
@@ -382,6 +387,11 @@ export class NetService {
           'error.atLeastOneCommunicationChannelRequired',
         );
       }
+
+      await assertNoPersonalStations(
+        this.netCommunicationChannelRepository.manager,
+        updateNetDto.communicationChannels,
+      );
 
       // Delete existing communication channel records
       await this.netCommunicationChannelRepository.delete({ netId: id });

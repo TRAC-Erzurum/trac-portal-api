@@ -1,6 +1,7 @@
 import {
   IsUUID,
   IsOptional,
+  IsObject,
   IsString,
   IsBoolean,
   IsArray,
@@ -11,6 +12,7 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { PropertyValueDto } from './property-value.dto';
+import { StationInputDto } from './station-input.dto';
 
 export class UpdateEquipmentDto {
   @IsUUID()
@@ -41,4 +43,11 @@ export class UpdateEquipmentDto {
   @Type(() => PropertyValueDto)
   @IsOptional()
   propertyValues?: PropertyValueDto[];
+
+  /** Omitted leaves the station as it is; null deletes it. */
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => StationInputDto)
+  station?: StationInputDto | null;
 }

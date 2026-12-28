@@ -212,7 +212,8 @@ export class AprsService {
     }
   }
 
-  private async requireEligible(userId: string): Promise<AprsOperator> {
+  /** A verified call sign; the role is checked on the route. */
+  async requireEligible(userId: string): Promise<AprsOperator> {
     const operator = await this.operatorRepository.findOne({
       where: { user: { id: userId } },
     });

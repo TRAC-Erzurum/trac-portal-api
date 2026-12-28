@@ -44,4 +44,8 @@ export class CommunicationChannelQueryDto extends PaginationWithoutSortDto {
   @IsOptional()
   @IsBooleanString()
   hasLocation?: string;
+
+  @IsOptional()
+  @IsBooleanString()
+  excludePersonal?: string;
 }
