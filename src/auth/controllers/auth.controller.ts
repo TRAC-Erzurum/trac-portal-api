@@ -238,6 +238,7 @@ export class AuthController {
       ? {
           id: user.operator.id,
           callSign: user.operator.callSign,
+          callSignVerified: user.operator.callSignVerified,
           prefix: user.operator.prefix ?? undefined,
           suffix: user.operator.suffix ?? undefined,
           fullName: user.operator.fullName ?? undefined,

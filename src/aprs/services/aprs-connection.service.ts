@@ -8,10 +8,6 @@ import { OnEvent } from '@nestjs/event-emitter';
 import { Interval } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import {
-  BranchRole,
-  effectiveRoleMeetsMinimum,
-} from '../../auth/enums/role.enum';
 import { Operator } from '../../operator/entities/operator.entity';
 import {
   AprsConnectionState,
@@ -22,6 +18,7 @@ import { AprsSetting } from '../entities/aprs-setting.entity';
 import { APRS_CONFIG_CHANGED } from '../events/aprs.events';
 import { AprsLogin, buildLogins } from '../utils/aprs-filter.util';
 import { AprsConnection } from '../utils/aprs-connection';
+import { findSharingUsers } from '../utils/aprs-sharing.util';
 import { AprsIngestService } from './aprs-ingest.service';
 
 const DEBOUNCE_MS = 10_000;
@@ -132,31 +129,12 @@ export class AprsConnectionService
     }
   }
 
-  /**
-   * Consented, linked operator with a verified call sign, volunteer or above.
-   * Keyed by call sign.
-   */
+  /** Keyed by call sign. */
   private async findEligibleUsers(): Promise<Map<string, string>> {
-    const consented = new Set(
-      (await this.consentRepository.find()).map((consent) => consent.userId),
+    const users = await findSharingUsers(
+      this.consentRepository,
+      this.operatorRepository,
     );
-    const users = new Map<string, string>();
-    if (!consented.size) return users;
-
-    const operators = await this.operatorRepository.find({
-      where: { callSignVerified: true },
-      relations: { user: true },
-    });
-    for (const { user, callSign } of operators) {
-      if (
-        user &&
-        callSign &&
-        consented.has(user.id) &&
-        effectiveRoleMeetsMinimum(user.role, BranchRole.VOLUNTEER)
-      ) {
-        users.set(callSign.toUpperCase(), user.id);
-      }
-    }
-    return users;
+    return new Map(users.map((user) => [user.callSign, user.userId]));
   }
 }
