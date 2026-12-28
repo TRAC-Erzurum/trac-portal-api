@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { BranchCommunicationChannel } from '../communication-channel/entities/branch-communication-channel.entity';
 import { EquipmentCategory } from '../inventory/entities/equipment-category.entity';
 import { EquipmentStatus } from '../inventory/entities/equipment-status.entity';
 import { Equipment } from '../inventory/entities/equipment.entity';
@@ -19,6 +20,7 @@ import { services } from './services';
       Equipment,
       EquipmentCategory,
       EquipmentStatus,
+      BranchCommunicationChannel,
     ]),
   ],
   controllers,

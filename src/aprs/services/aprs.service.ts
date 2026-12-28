@@ -24,6 +24,7 @@ import { UpdateAprsDeviceDto } from '../dto/update-aprs-device.dto';
 import { AprsConsent } from '../entities/aprs-consent.entity';
 import { AprsDevice } from '../entities/aprs-device.entity';
 import { APRS_CONFIG_CHANGED } from '../events/aprs.events';
+import { stationCallSign } from '../utils/aprs-sharing.util';
 import { AprsConnectionService } from './aprs-connection.service';
 import { AprsSettingsService } from './aprs-settings.service';
 
@@ -113,8 +114,7 @@ export class AprsService {
       throw new BadRequestException('error.invalidData');
     }
     if (
-      this.stationCallSign(operator.callSign, dto.ssid).length >
-      MAX_STATION_LENGTH
+      stationCallSign(operator.callSign, dto.ssid).length > MAX_STATION_LENGTH
     ) {
       throw new BadRequestException('error.invalidData');
     }
@@ -372,10 +372,6 @@ export class AprsService {
     }
   }
 
-  private stationCallSign(callSign: string, ssid: string): string {
-    return ssid === '0' ? callSign : `${callSign}-${ssid}`;
-  }
-
   private toEquipmentRef(equipment: Equipment): AprsEquipmentRef {
     return {
       id: equipment.id,
@@ -397,7 +393,7 @@ export class AprsService {
     return {
       id: device.id,
       ssid: device.ssid,
-      callSign: this.stationCallSign(operator.callSign, device.ssid),
+      callSign: stationCallSign(operator.callSign, device.ssid),
       label: device.label,
       equipment: stillOwned ? this.toEquipmentRef(equipment) : null,
       lastHeardAt: device.lastHeardAt,
