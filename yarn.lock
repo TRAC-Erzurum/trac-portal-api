@@ -5260,6 +5260,11 @@ jest@30.5.2:
     import-local "^3.2.0"
     jest-cli "30.5.2"
 
+js-aprs-fap@2.0.1:
+  version "2.0.1"
+  resolved "https://registry.yarnpkg.com/js-aprs-fap/-/js-aprs-fap-2.0.1.tgz#9057da0f76ac6e17ba4a36a6feccefbd7e4fd454"
+  integrity sha512-7U8CJyHnT6Id8PV8sn5SRv3bXZVg9ZWdOvr+8V4G5+0FM3ncXB7I4WWr0idrnqmCoKHmUNlbpf3TeGiO/NPMQQ==
+
 js-tokens@^4.0.0:
   version "4.0.0"
   resolved "https://registry.yarnpkg.com/js-tokens/-/js-tokens-4.0.0.tgz#19203fb59991df98e3a287050d4647cdeaf32499"

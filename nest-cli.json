@@ -8,6 +8,10 @@
       {
         "include": "assets/fonts/*.{ttf,txt}",
         "watchAssets": true
+      },
+      {
+        "include": "assets/aprs/*.json",
+        "watchAssets": true
       }
     ]
   }
