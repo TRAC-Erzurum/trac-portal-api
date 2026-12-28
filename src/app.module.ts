@@ -34,6 +34,7 @@ import { LogbookModule } from './logbook/logbook.module';
 import { ContestModule } from './contest/contest.module';
 import { StatsModule } from './stats/stats.module';
 import { AuditModule } from './audit/audit.module';
+import { AprsModule } from './aprs/aprs.module';
 import { AuditGuard } from './audit/guards/audit.guard';
 
 @Module({
@@ -87,6 +88,7 @@ import { AuditGuard } from './audit/guards/audit.guard';
     ContestModule,
     StatsModule,
     AuditModule,
+    AprsModule,
   ],
   providers: [
     // First, so it sees the requests the other guards refuse.
