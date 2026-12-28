@@ -49,6 +49,7 @@ import {
 import { CallSignTransferService } from './call-sign-transfer.service';
 import { CreateCallSignRequestDto } from '../dto/create-call-sign-request.dto';
 import { CallSignPreviewQueryDto } from '../dto/call-sign-preview-query.dto';
+import { BranchCommunicationChannel } from '../../communication-channel/entities/branch-communication-channel.entity';
 
 export interface CallSignPeriodDto {
   callSign: string;
@@ -419,6 +420,10 @@ export class CallSignRequestService {
         validTo: IsNull(),
       });
       await manager.delete(OperatorBranchMembership, { operatorId });
+      // Personal stations belong to the unlinked account.
+      await manager.delete(BranchCommunicationChannel, {
+        ownerOperatorId: operatorId,
+      });
 
       // Another unlinked operator with this call sign (created while the request
       // was pending, for dates the registration period does not cover) would

@@ -31,6 +31,7 @@ import {
 } from '../utils/net-scheduler-status.util';
 import { buildFacet } from '../../shared/utils/facets';
 import { FacetsDto } from '../../shared/dto/facet.dto';
+import { assertNoPersonalStations } from '../../communication-channel/utils/personal-station.util';
 
 /** Today in GMT+3 (Europe/Istanbul) as YYYY-MM-DD. Use for "today" in create/update/list/upcoming. */
 function getTodayGMT3(): string {
@@ -354,6 +355,11 @@ export class NetSchedulerService {
       );
     }
 
+    await assertNoPersonalStations(
+      this.channelRepository.manager,
+      dto.communicationChannels,
+    );
+
     const resolvedCallSign = resolveStationCallSign({
       branchCallSignId: dto.branchCallSignId,
       callSign: dto.callSign,
@@ -426,6 +432,13 @@ export class NetSchedulerService {
     await this.assertBranchAccess(userId, scheduler.branchId);
     if (dto.isActive === true && scheduler.status === 'ended') {
       throw new BadRequestException('error.schedulerAlreadyEnded');
+    }
+
+    if (dto.communicationChannels != null) {
+      await assertNoPersonalStations(
+        this.channelRepository.manager,
+        dto.communicationChannels,
+      );
     }
 
     if (dto.name != null) scheduler.name = dto.name;

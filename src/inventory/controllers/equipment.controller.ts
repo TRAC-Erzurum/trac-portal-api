@@ -10,6 +10,7 @@ import {
   Query,
   Req,
   UploadedFiles,
+  UseFilters,
   UseInterceptors,
   BadRequestException,
   NotFoundException,
@@ -23,6 +24,11 @@ import { MAX_UPLOAD_BYTES } from '../../shared/constants/upload.constants';
 import { GlobalRole, BranchRole } from '../../auth/enums/role.enum';
 import { MembershipService } from '../../branch/services/membership.service';
 import { EquipmentService } from '../services/equipment.service';
+import {
+  EquipmentStationService,
+  StationActor,
+} from '../services/equipment-station.service';
+import { AprsValidationFilter } from '../../aprs/filters/aprs-validation.filter';
 import {
   CreateEquipmentDto,
   UpdateEquipmentDto,
@@ -43,19 +49,27 @@ export class EquipmentController {
     private readonly equipmentService: EquipmentService,
     private readonly fileStorage: FileStorageService,
     private readonly membershipService: MembershipService,
+    private readonly stationService: EquipmentStationService,
   ) {}
 
   @Get('operator/:operatorId')
-  findByOperator(
+  async findByOperator(
     @Param('operatorId') operatorId: string,
     @Query() query: EquipmentQueryDto,
     @Req() req: any,
   ) {
-    return this.equipmentService.findByOperator(
+    const result = await this.equipmentService.findByOperator(
       operatorId,
       query,
       req.user.operatorId,
     );
+    return {
+      ...result,
+      data: await this.stationService.attach(
+        result.data,
+        this.stationActor(req),
+      ),
+    };
   }
 
   @Get('branch/:branchId')
@@ -83,30 +97,43 @@ export class EquipmentController {
   async findOne(@Param('id') id: string, @Req() req: any) {
     const equipment = await this.equipmentService.findOne(id);
     if (await this.canManage(equipment, req)) {
-      return equipment;
+      return this.withStation(equipment, req);
     }
     if (!equipment.isVisible) {
       throw new NotFoundException('error.equipmentNotFound');
     }
-    return this.withoutHiddenRelations(equipment);
+    return this.withStation(this.withoutHiddenRelations(equipment), req);
   }
 
   @Post()
+  @UseFilters(AprsValidationFilter)
   async create(@Body() dto: CreateEquipmentDto, @Req() req: any) {
     if (!(await this.canManage(dto, req))) {
       throw new ForbiddenException('error.noPermission');
     }
-    return this.equipmentService.create(dto, req.user.email);
+    const equipment = await this.equipmentService.create(
+      dto,
+      req.user.email,
+      this.stationActor(req),
+    );
+    return this.withStation(equipment, req);
   }
 
   @Patch(':id')
+  @UseFilters(AprsValidationFilter)
   async update(
     @Param('id') id: string,
     @Body() dto: UpdateEquipmentDto,
     @Req() req: any,
   ) {
     await this.verifyOwnership(id, req);
-    return this.equipmentService.update(id, dto, req.user.email);
+    const equipment = await this.equipmentService.update(
+      id,
+      dto,
+      req.user.email,
+      this.stationActor(req),
+    );
+    return this.withStation(equipment, req);
   }
 
   @Delete(':id')
@@ -210,5 +237,21 @@ export class EquipmentController {
       (r) => r.sourceEquipment?.isVisible !== false,
     );
     return equipment;
+  }
+
+  private stationActor(req: any): StationActor {
+    return {
+      userId: req.user.id,
+      operatorId: req.user.operatorId,
+      isSuperAdmin: req.user.role === GlobalRole.SUPER_ADMIN,
+    };
+  }
+
+  private async withStation(equipment: Equipment, req: any) {
+    const [result] = await this.stationService.attach(
+      [equipment],
+      this.stationActor(req),
+    );
+    return result;
   }
 }

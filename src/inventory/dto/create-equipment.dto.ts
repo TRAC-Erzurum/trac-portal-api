@@ -3,6 +3,7 @@ import {
   IsNotEmpty,
   IsEnum,
   IsOptional,
+  IsObject,
   IsString,
   IsBoolean,
   IsArray,
@@ -14,6 +15,7 @@ import {
 import { Type } from 'class-transformer';
 import { OwnerType } from '../enums/owner-type.enum';
 import { PropertyValueDto } from './property-value.dto';
+import { StationInputDto } from './station-input.dto';
 
 export class CreateEquipmentDto {
   @IsUUID()
@@ -59,4 +61,11 @@ export class CreateEquipmentDto {
   @ValidateNested({ each: true })
   @Type(() => PropertyValueDto)
   propertyValues: PropertyValueDto[];
+
+  /** Personal iGate/digipeater station of this equipment. */
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => StationInputDto)
+  station?: StationInputDto | null;
 }

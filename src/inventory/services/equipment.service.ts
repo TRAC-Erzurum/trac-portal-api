@@ -24,6 +24,10 @@ import {
 } from '../dto';
 import { EquipmentCategoryService } from './equipment-category.service';
 import { EquipmentStatusService } from './equipment-status.service';
+import {
+  EquipmentStationService,
+  StationActor,
+} from './equipment-station.service';
 import { OperatorBranchMembership } from '../../branch/entities/operator-branch-membership.entity';
 import { MembershipStatus } from '../../branch/enums/membership-status.enum';
 import { normalizeTurkishSearchTerm } from '../../shared/utils/turkish-search.util';
@@ -44,6 +48,7 @@ export class EquipmentService {
     private readonly statusService: EquipmentStatusService,
     private readonly dataSource: DataSource,
     private readonly fileStorage: FileStorageService,
+    private readonly stationService: EquipmentStationService,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -171,7 +176,11 @@ export class EquipmentService {
   // CRUD
   // ---------------------------------------------------------------------------
 
-  async create(dto: CreateEquipmentDto, email: string): Promise<Equipment> {
+  async create(
+    dto: CreateEquipmentDto,
+    email: string,
+    actor: StationActor,
+  ): Promise<Equipment> {
     await this.categoryService.findOne(dto.categoryId);
     await this.statusService.findOne(dto.statusId);
 
@@ -216,6 +225,13 @@ export class EquipmentService {
         await queryRunner.manager.save(EquipmentPropertyValue, pvEntities);
       }
 
+      await this.stationService.apply(
+        queryRunner.manager,
+        saved,
+        dto.station,
+        actor,
+      );
+
       await queryRunner.commitTransaction();
       return this.findOne(saved.id);
     } catch (err) {
@@ -230,6 +246,7 @@ export class EquipmentService {
     id: string,
     dto: UpdateEquipmentDto,
     email: string,
+    actor: StationActor,
   ): Promise<Equipment> {
     const equipment = await this.equipmentRepository.findOne({
       where: { id },
@@ -254,39 +271,28 @@ export class EquipmentService {
         equipment.categoryId,
         dto.propertyValues,
       );
+    }
 
-      const queryRunner = this.dataSource.createQueryRunner();
-      await queryRunner.connect();
-      await queryRunner.startTransaction();
+    await this.dataSource.transaction(async (manager) => {
+      await manager.save(Equipment, equipment);
 
-      try {
-        await queryRunner.manager.save(Equipment, equipment);
-
-        await queryRunner.manager.delete(EquipmentPropertyValue, {
-          equipmentId: id,
-        });
+      if (dto.propertyValues !== undefined) {
+        await manager.delete(EquipmentPropertyValue, { equipmentId: id });
 
         if (dto.propertyValues.length) {
           const pvEntities = dto.propertyValues.map((pv) =>
-            queryRunner.manager.create(EquipmentPropertyValue, {
+            manager.create(EquipmentPropertyValue, {
               equipmentId: id,
               propertyDefinitionId: pv.propertyDefinitionId,
               value: pv.value,
             }),
           );
-          await queryRunner.manager.save(EquipmentPropertyValue, pvEntities);
+          await manager.save(EquipmentPropertyValue, pvEntities);
         }
-
-        await queryRunner.commitTransaction();
-      } catch (err) {
-        await queryRunner.rollbackTransaction();
-        throw err;
-      } finally {
-        await queryRunner.release();
       }
-    } else {
-      await this.equipmentRepository.save(equipment);
-    }
+
+      await this.stationService.apply(manager, equipment, dto.station, actor);
+    });
 
     return this.findOne(id);
   }

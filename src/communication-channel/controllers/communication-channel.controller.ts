@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  NotFoundException,
   Param,
   Patch,
   Post,
@@ -20,10 +21,18 @@ import { RequestWithUser } from '../../shared/types/request.types';
 import { AuthUser } from '../../auth/types/auth.types';
 import { CommunicationChannelType } from '../enums/communication-channel-type.enum';
 import { BranchAdminGuard } from '../../branch/guards/branch-admin.guard';
-import { BranchCommunicationChannelAdminGuard } from '../guards/branch-communication-channel-admin.guard';
+import {
+  BranchCommunicationChannelAdminGuard,
+  StationAction,
+} from '../guards/branch-communication-channel-admin.guard';
 import { MembershipService } from '../../branch/services/membership.service';
 import { CommunicationChannelQueryDto } from '../dto/communication-channel-query.dto';
 import { BranchCommunicationChannel } from '../entities/branch-communication-channel.entity';
+import {
+  leadsStationOwner,
+  managesStation,
+  toPersonalStation,
+} from '../utils/personal-station.util';
 
 function withoutAuditFields<
   T extends { createdBy?: unknown; updatedBy?: unknown },
@@ -41,12 +50,63 @@ function toAnonymousChannel(channel: BranchCommunicationChannel) {
   };
 }
 
+/** Branch channels keep their shape; the station columns are left out. */
+function toBranchChannel<T extends object>(channel: T) {
+  const {
+    equipmentId: _equipmentId,
+    ownerOperatorId: _ownerOperatorId,
+    stationCallSign: _stationCallSign,
+    ...rest
+  } = channel as T & Partial<BranchCommunicationChannel>;
+  return { ...rest, isPersonal: false };
+}
+
 /**
  * The full channel view follows the call sign rule of `RolesGuard`, which does
  * not run on public routes: a guest without a call sign gets the public view.
  */
 function seesFullChannel(user?: AuthUser): boolean {
   return !!user && (!!user.callSign || user.role !== GlobalRole.GUEST);
+}
+
+async function presentChannels(
+  membershipService: MembershipService,
+  channels: BranchCommunicationChannel[],
+  user: AuthUser | undefined,
+) {
+  const full = seesFullChannel(user);
+  // Several stations share branches; each branch is checked once per request.
+  const leads = new Map<string, Promise<boolean>>();
+  const leadsBranch = (branchId: string) => {
+    if (!leads.has(branchId)) {
+      leads.set(
+        branchId,
+        membershipService.canActAsBranchLeaderOnBranch(
+          String(user.id),
+          branchId,
+        ),
+      );
+    }
+    return leads.get(branchId);
+  };
+
+  return Promise.all(
+    channels.map(async (channel) => {
+      if (!channel.ownerOperatorId) {
+        return toBranchChannel(full ? channel : toAnonymousChannel(channel));
+      }
+      const leadsOwner =
+        !!user &&
+        !managesStation(user, channel.ownerOperatorId) &&
+        (await leadsStationOwner(
+          membershipService,
+          user,
+          channel.ownerOperatorId,
+          leadsBranch,
+        ));
+      return toPersonalStation(channel, user, leadsOwner);
+    }),
+  );
 }
 
 @Controller('communication-channel')
@@ -56,16 +116,29 @@ export class CommunicationChannelController {
     private readonly membershipService: MembershipService,
   ) {}
 
+  private async present(
+    channel: BranchCommunicationChannel,
+    user: AuthUser | undefined,
+  ) {
+    const [result] = await presentChannels(
+      this.membershipService,
+      [channel],
+      user,
+    );
+    return result;
+  }
+
   @Post()
   @Roles(GlobalRole.SUPER_ADMIN)
   async create(
     @Body() createCommunicationChannelDto: CreateCommunicationChannelDto,
     @Req() req: RequestWithUser,
   ) {
-    return this.communicationChannelService.create(
+    const channel = await this.communicationChannelService.create(
       createCommunicationChannelDto,
       req.user.id,
     );
+    return toBranchChannel(channel);
   }
 
   @Get()
@@ -88,6 +161,8 @@ export class CommunicationChannelController {
       district?: string;
       active?: string;
       ownBranchIds?: string[];
+      viewerOperatorId?: string;
+      excludePersonal?: boolean;
     } = {};
 
     if (query.branchId) {
@@ -117,6 +192,8 @@ export class CommunicationChannelController {
       district: query.district,
       active: query.active,
       hasLocation: query.hasLocation === 'true',
+      excludePersonal: query.excludePersonal === 'true',
+      viewerOperatorId: req.user?.operatorId,
     });
 
     const fullView = seesFullChannel(req.user);
@@ -131,9 +208,14 @@ export class CommunicationChannelController {
     }
 
     const result = await this.communicationChannelService.findAll(options);
-    return fullView
-      ? result
-      : { ...result, data: result.data.map(toAnonymousChannel) };
+    return {
+      ...result,
+      data: await presentChannels(
+        this.membershipService,
+        result.data,
+        req.user,
+      ),
+    };
   }
 
   @Get(':id')
@@ -144,7 +226,14 @@ export class CommunicationChannelController {
       id,
       minimalBranch,
     );
-    return minimalBranch ? toAnonymousChannel(channel) : channel;
+    if (
+      channel.ownerOperatorId &&
+      !channel.isActive &&
+      !managesStation(req.user, channel.ownerOperatorId)
+    ) {
+      throw new NotFoundException('error.communicationChannelNotFound');
+    }
+    return this.present(channel, req.user);
   }
 
   @Patch(':id')
@@ -154,23 +243,34 @@ export class CommunicationChannelController {
     @Body() updateCommunicationChannelDto: UpdateCommunicationChannelDto,
     @Req() req: RequestWithUser,
   ) {
-    return this.communicationChannelService.update(
+    const channel = await this.communicationChannelService.update(
       id,
       updateCommunicationChannelDto,
       req.user.id,
     );
+    return toBranchChannel(channel);
   }
 
   @Patch(':id/activate')
   @UseGuards(BranchCommunicationChannelAdminGuard)
+  @StationAction('activate')
   async activate(@Param('id') id: string, @Req() req: RequestWithUser) {
-    return this.communicationChannelService.activate(id, req.user.id);
+    const channel = await this.communicationChannelService.activate(
+      id,
+      req.user.id,
+    );
+    return this.present(channel, req.user);
   }
 
   @Patch(':id/deactivate')
   @UseGuards(BranchCommunicationChannelAdminGuard)
+  @StationAction('deactivate')
   async deactivate(@Param('id') id: string, @Req() req: RequestWithUser) {
-    return this.communicationChannelService.deactivate(id, req.user.id);
+    const channel = await this.communicationChannelService.deactivate(
+      id,
+      req.user.id,
+    );
+    return this.present(channel, req.user);
   }
 
   @Delete(':id')
@@ -206,11 +306,12 @@ export class BranchCommunicationChannelController {
           );
       }
     }
-    return this.communicationChannelService.findByBranch(
+    const result = await this.communicationChannelService.findByBranch(
       branchId,
       includeInactiveFlag,
       query,
     );
+    return { ...result, data: result.data.map(toBranchChannel) };
   }
 
   @Post()
@@ -221,6 +322,10 @@ export class BranchCommunicationChannelController {
     @Req() req: RequestWithUser,
   ) {
     dto.branchId = branchId;
-    return this.communicationChannelService.create(dto, req.user.id);
+    const channel = await this.communicationChannelService.create(
+      dto,
+      req.user.id,
+    );
+    return toBranchChannel(channel);
   }
 }

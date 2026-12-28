@@ -1,20 +1,66 @@
-import { Column, Entity, JoinColumn, ManyToOne, OneToMany } from 'typeorm';
+import {
+  Check,
+  Column,
+  Entity,
+  JoinColumn,
+  ManyToOne,
+  OneToMany,
+  Unique,
+} from 'typeorm';
 import { BaseEntity } from '../../shared/entities/base.entity';
 import { Branch } from '../../branch/entities/branch.entity';
+import { Equipment } from '../../inventory/entities/equipment.entity';
+import { Operator } from '../../operator/entities/operator.entity';
 import {
   CommunicationChannelType,
   DmrNetwork,
 } from '../enums/communication-channel-type.enum';
 import { RepeaterTalkgroup } from './repeater-talkgroup.entity';
 
+/** A branch channel, or a personal station (`ownerOperatorId` set, no branch). */
 @Entity('branch_communication_channels')
+@Unique('UQ_branch_communication_channels_equipmentId', ['equipmentId'])
+@Unique('UQ_branch_communication_channels_stationCallSign', ['stationCallSign'])
+@Check(
+  'CHK_branch_communication_channels_owner',
+  `("branchId" IS NULL) <> ("ownerOperatorId" IS NULL)`,
+)
+@Check(
+  'CHK_branch_communication_channels_station',
+  `"ownerOperatorId" IS NULL OR ("equipmentId" IS NOT NULL AND "stationCallSign" IS NOT NULL)`,
+)
 export class BranchCommunicationChannel extends BaseEntity {
-  @Column({ nullable: false })
-  branchId: string;
+  @Column({ type: 'uuid', nullable: true })
+  branchId: string | null;
 
   @ManyToOne(() => Branch, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'branchId' })
   branch: Branch;
+
+  @Column({ type: 'uuid', nullable: true })
+  equipmentId: string | null;
+
+  @ManyToOne(() => Equipment, { onDelete: 'CASCADE' })
+  @JoinColumn({
+    name: 'equipmentId',
+    foreignKeyConstraintName: 'FK_branch_communication_channels_equipmentId',
+  })
+  equipment?: Equipment;
+
+  @Column({ type: 'uuid', nullable: true })
+  ownerOperatorId: string | null;
+
+  @ManyToOne(() => Operator, { onDelete: 'CASCADE' })
+  @JoinColumn({
+    name: 'ownerOperatorId',
+    foreignKeyConstraintName:
+      'FK_branch_communication_channels_ownerOperatorId',
+  })
+  ownerOperator?: Operator;
+
+  /** Full call sign of a personal station, SSID included. */
+  @Column({ type: 'varchar', nullable: true })
+  stationCallSign: string | null;
 
   @Column({ nullable: false, type: 'enum', enum: CommunicationChannelType })
   type: CommunicationChannelType;

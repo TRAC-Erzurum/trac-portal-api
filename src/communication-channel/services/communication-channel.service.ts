@@ -132,6 +132,9 @@ export class CommunicationChannelService {
       active?: string;
       /** Listed first within their type in the default sort. */
       ownBranchIds?: string[];
+      /** Sees their own passive stations. */
+      viewerOperatorId?: string;
+      excludePersonal?: boolean;
     } = {},
   ): Promise<{
     data: BranchCommunicationChannel[];
@@ -162,13 +165,24 @@ export class CommunicationChannelService {
     }
 
     if (!options.includeInactive) {
-      qb.andWhere('channel.isActive = :isActive', { isActive: true });
+      if (options.viewerOperatorId) {
+        qb.andWhere(
+          '(channel.isActive = :isActive OR channel.ownerOperatorId = :viewerOperatorId)',
+          { isActive: true, viewerOperatorId: options.viewerOperatorId },
+        );
+      } else {
+        qb.andWhere('channel.isActive = :isActive', { isActive: true });
+      }
+    }
+
+    if (options.excludePersonal) {
+      qb.andWhere('channel.ownerOperatorId IS NULL');
     }
 
     if (options.search) {
       const searchTerm = normalizeTurkishSearchTerm(options.search);
       qb.andWhere(
-        '(LOWER(channel.description) LIKE :search OR LOWER(channel.location) LIKE :search)',
+        '(LOWER(channel.description) LIKE :search OR LOWER(channel.location) LIKE :search OR LOWER(channel.stationCallSign) LIKE :search)',
         { search: searchTerm },
       );
     }
@@ -202,7 +216,9 @@ export class CommunicationChannelService {
         : undefined;
 
     if (options.sort === 'name') {
-      qb.orderBy('channel.description', 'ASC').addOrderBy('channel.id', 'ASC');
+      qb.orderBy('channel.description', 'ASC')
+        .addOrderBy('channel.stationCallSign', 'ASC')
+        .addOrderBy('channel.id', 'ASC');
     } else if (options.sort === 'city') {
       qb.orderBy('channel.city', 'ASC')
         .addOrderBy('channel.district', 'ASC')

@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { AprsModule } from '../aprs/aprs.module';
 import { BranchModule } from '../branch/branch.module';
+import { BranchCommunicationChannel } from '../communication-channel/entities/branch-communication-channel.entity';
 import {
   EquipmentCategory,
   CategoryPropertyDefinition,
@@ -21,6 +23,7 @@ import {
 
 @Module({
   imports: [
+    AprsModule,
     BranchModule,
     TypeOrmModule.forFeature([
       EquipmentCategory,
@@ -31,6 +34,7 @@ import {
       EquipmentPropertyValue,
       EquipmentRelation,
       OperatorBranchMembership,
+      BranchCommunicationChannel,
     ]),
   ],
   controllers: [...controllers],
