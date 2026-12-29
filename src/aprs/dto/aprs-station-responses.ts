@@ -1,3 +1,5 @@
+import { AprsHop, AprsLink } from '../utils/aprs-path.util';
+
 export interface AprsStation {
   /** With SSID; bare for SSID 0. */
   callSign: string;
@@ -15,6 +17,18 @@ export interface AprsStation {
     vendor: string | null;
     model: string | null;
   } | null;
+  link: AprsLink;
+  /** Start of the current continuous run of positions; null when it has ended. */
+  heardSince: Date | null;
+  courseDeg: number | null;
+  altitudeM: number | null;
+  /** Above 0 the position is deliberately imprecise. */
+  ambiguity: number;
+  hops: AprsHop[];
+  comment: string | null;
+  label: string | null;
+  /** The paired equipment, only when the caller may open it. */
+  equipment: { id: string; label: string; operatorId: string } | null;
 }
 
 export interface AprsStationsResponse {
