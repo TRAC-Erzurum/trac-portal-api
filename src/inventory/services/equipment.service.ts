@@ -30,7 +30,10 @@ import {
 } from './equipment-station.service';
 import { OperatorBranchMembership } from '../../branch/entities/operator-branch-membership.entity';
 import { MembershipStatus } from '../../branch/enums/membership-status.enum';
-import { normalizeTurkishSearchTerm } from '../../shared/utils/turkish-search.util';
+import {
+  normalizeTurkishSearchTerm,
+  turkishSearchCondition,
+} from '../../shared/utils/turkish-search.util';
 import { FacetsDto } from '../../shared/dto/facet.dto';
 
 @Injectable()
@@ -580,7 +583,11 @@ export class EquipmentService {
     if (query.search) {
       const search = normalizeTurkishSearchTerm(query.search);
       qb.andWhere(
-        '(LOWER(equipment.label) LIKE :search OR LOWER(equipment.note) LIKE :search OR LOWER(category.name) LIKE :search)',
+        turkishSearchCondition(
+          'equipment.label',
+          'equipment.note',
+          'category.name',
+        ),
         { search },
       );
     }

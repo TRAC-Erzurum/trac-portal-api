@@ -26,7 +26,10 @@ import { NetScheduler } from '../../net-scheduler/entities/net-scheduler.entity'
 import { MembershipStatus } from '../../branch/enums/membership-status.enum';
 import { chunk } from 'lodash';
 import { toTitleCase } from '../../shared/utils/string.utils';
-import { normalizeTurkishSearchTerm } from '../../shared/utils/turkish-search.util';
+import {
+  normalizeTurkishSearchTerm,
+  turkishSearchCondition,
+} from '../../shared/utils/turkish-search.util';
 import {
   extractPlainCallSign,
   isValidCallSignFormat,
@@ -384,12 +387,14 @@ export class OperatorService {
     if (query.search) {
       const searchTerm = normalizeTurkishSearchTerm(query.search);
       qb.andWhere(
-        '(LOWER(operator.callSign) LIKE :search OR ' +
-          'LOWER(operator.fullName) LIKE :search OR ' +
-          'LOWER(operator.country) LIKE :search OR ' +
-          'LOWER(operator.city) LIKE :search OR ' +
-          'LOWER(operator.district) LIKE :search OR ' +
-          'LOWER(user.fullName) LIKE :search)',
+        turkishSearchCondition(
+          'operator.callSign',
+          'operator.fullName',
+          'operator.country',
+          'operator.city',
+          'operator.district',
+          'user.fullName',
+        ),
         { search: searchTerm },
       );
     }
@@ -755,11 +760,13 @@ export class OperatorService {
       .createQueryBuilder('operator')
       .leftJoinAndSelect('operator.user', 'user')
       .where(
-        '(LOWER(operator.callSign) LIKE :search OR ' +
-          'LOWER(operator.fullName) LIKE :search OR ' +
-          'LOWER(operator.city) LIKE :search OR ' +
-          'LOWER(operator.district) LIKE :search OR ' +
-          'LOWER(user.fullName) LIKE :search)',
+        turkishSearchCondition(
+          'operator.callSign',
+          'operator.fullName',
+          'operator.city',
+          'operator.district',
+          'user.fullName',
+        ),
         { search: searchTerm },
       );
 

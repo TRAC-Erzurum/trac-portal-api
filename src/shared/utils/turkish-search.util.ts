@@ -57,6 +57,20 @@ export function normalizeTurkishSearchTerm(searchTerm: string): string {
 }
 
 /**
+ * SQL condition matching any of the columns against a term built by
+ * normalizeTurkishSearchTerm(). The column side must be normalized the same
+ * way as the term, so this uses normalize_turkish() instead of LOWER().
+ *
+ * @param columns - Column expressions; never pass user input
+ */
+export function turkishSearchCondition(...columns: string[]): string {
+  const conditions = columns.map(
+    (column) => `normalize_turkish(${column}) LIKE :search`,
+  );
+  return `(${conditions.join(' OR ')})`;
+}
+
+/**
  * Checks if a string matches a search term with Turkish character support
  * Useful for client-side filtering
  *

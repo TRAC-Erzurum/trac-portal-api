@@ -3,7 +3,10 @@ import { Net } from '../entities/net.entity';
 import { Attendee } from '../entities/attendee.entity';
 import { FacetsDto } from '../../shared/dto/facet.dto';
 import { buildFacet } from '../../shared/utils/facets';
-import { normalizeTurkishSearchTerm } from '../../shared/utils/turkish-search.util';
+import {
+  normalizeTurkishSearchTerm,
+  turkishSearchCondition,
+} from '../../shared/utils/turkish-search.util';
 
 export const NET_STATUSES = [
   'active',
@@ -51,10 +54,9 @@ function isWithin(net: Net, filter: NetDateFilter): boolean {
 /** Requires the `net` alias and a joined `operator` alias. */
 export function applyNetSearch(qb: SelectQueryBuilder<Net>, search?: string) {
   if (!search?.trim()) return;
-  qb.andWhere(
-    '(LOWER(net.name) LIKE :search OR LOWER(operator.callSign) LIKE :search)',
-    { search: normalizeTurkishSearchTerm(search) },
-  );
+  qb.andWhere(turkishSearchCondition('net.name', 'operator.callSign'), {
+    search: normalizeTurkishSearchTerm(search),
+  });
 }
 
 export function applyNetFilters(

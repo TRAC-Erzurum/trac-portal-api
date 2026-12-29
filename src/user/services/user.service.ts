@@ -22,7 +22,11 @@ import {
 import { Operator } from '../../operator/entities/operator.entity';
 import { OperatorService } from '../../operator/services/operator.service';
 import { UpdateUserDto } from '../dto/update-user.dto';
-import { normalizeTurkishText } from '../../shared/utils/turkish-search.util';
+import {
+  normalizeTurkishSearchTerm,
+  normalizeTurkishText,
+  turkishSearchCondition,
+} from '../../shared/utils/turkish-search.util';
 import { extractPlainCallSign } from '../../shared/utils/call-sign.util';
 import * as crypto from 'crypto';
 import { SetPasswordDto } from '../dto/set-password.dto';
@@ -793,9 +797,13 @@ export class UserService {
       .leftJoinAndSelect('user.operator', 'operator');
 
     if (query.search?.trim()) {
-      const search = `%${query.search.trim().toLowerCase()}%`;
+      const search = normalizeTurkishSearchTerm(query.search);
       qb.andWhere(
-        '(LOWER(user.email) LIKE :search OR LOWER(user.fullName) LIKE :search OR LOWER(operator.callSign) LIKE :search)',
+        turkishSearchCondition(
+          'user.email',
+          'user.fullName',
+          'operator.callSign',
+        ),
         { search },
       );
     }

@@ -12,7 +12,10 @@ import { UpdateCommunicationChannelDto } from '../dto/update-communication-chann
 import { CommunicationChannelType } from '../enums/communication-channel-type.enum';
 import { NetCommunicationChannel } from '../../net/entities/net-communication-channel.entity';
 import { Net } from '../../net/entities/net.entity';
-import { normalizeTurkishSearchTerm } from '../../shared/utils/turkish-search.util';
+import {
+  normalizeTurkishSearchTerm,
+  turkishSearchCondition,
+} from '../../shared/utils/turkish-search.util';
 import { withCanonicalLocation } from '../../qth/utils/location.util';
 import { FacetsDto } from '../../shared/dto/facet.dto';
 
@@ -182,7 +185,11 @@ export class CommunicationChannelService {
     if (options.search) {
       const searchTerm = normalizeTurkishSearchTerm(options.search);
       qb.andWhere(
-        '(LOWER(channel.description) LIKE :search OR LOWER(channel.location) LIKE :search OR LOWER(channel.stationCallSign) LIKE :search)',
+        turkishSearchCondition(
+          'channel.description',
+          'channel.location',
+          'channel.stationCallSign',
+        ),
         { search: searchTerm },
       );
     }
