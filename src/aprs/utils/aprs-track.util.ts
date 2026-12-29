@@ -1,7 +1,7 @@
 import { AprsTrackPoint } from '../dto/aprs-station-responses';
 
 const MINUTE_MS = 60 * 1000;
-const GAP_MS = 30 * MINUTE_MS;
+export const GAP_MS = 30 * MINUTE_MS;
 const BUCKET_MINUTES = [1, 2, 5, 10, 15, 30];
 export const MAX_TRACK_POINTS = 5000;
 

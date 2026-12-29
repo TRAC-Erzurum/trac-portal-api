@@ -69,6 +69,7 @@ function build() {
     {
       createQueryBuilder: queryBuilder,
       find: async () => [],
+      query: async () => [],
     } as never,
     {
       find: async () => [

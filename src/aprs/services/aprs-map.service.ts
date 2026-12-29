@@ -6,6 +6,12 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
+  GlobalRole,
+  BranchRole,
+  type EffectiveRole,
+  effectiveRoleMeetsMinimum,
+} from '../../auth/enums/role.enum';
+import {
   In,
   IsNull,
   LessThanOrEqual,
@@ -15,6 +21,7 @@ import {
   Repository,
 } from 'typeorm';
 import { BranchCommunicationChannel } from '../../communication-channel/entities/branch-communication-channel.entity';
+import { OwnerType } from '../../inventory/enums/owner-type.enum';
 import { Operator } from '../../operator/entities/operator.entity';
 import {
   AprsStation,
@@ -28,8 +35,10 @@ import {
 import { AprsConsent } from '../entities/aprs-consent.entity';
 import { AprsDevice } from '../entities/aprs-device.entity';
 import { AprsPosition } from '../entities/aprs-position.entity';
+import { parseHeader } from '../utils/aprs-packet.util';
+import { deriveRoute } from '../utils/aprs-path.util';
 import { findSharingUsers, stationCallSign } from '../utils/aprs-sharing.util';
-import { buildTrack } from '../utils/aprs-track.util';
+import { buildTrack, GAP_MS } from '../utils/aprs-track.util';
 import { AprsService } from './aprs.service';
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -39,6 +48,11 @@ interface VisibleStation {
   callSign: string;
   baseCallSign: string;
   own: boolean;
+}
+
+interface Viewer {
+  operatorId: string;
+  role: EffectiveRole;
 }
 
 /** Positions shown to others. Every response is built field by field. */
@@ -59,13 +73,15 @@ export class AprsMapService {
   ) {}
 
   async getStations(userId: string): Promise<AprsStationsResponse> {
-    await this.aprsService.requireEligible(userId);
+    const { id: operatorId } = await this.aprsService.requireEligible(userId);
     const visible = await this.findVisibleStations(userId);
+    const viewer = await this.findViewer(userId, operatorId, visible);
 
-    const stations = await this.withNewestPosition(visible, 24);
+    const stations = await this.withNewestPosition(visible, viewer, 24);
     const heard = new Set(stations.map((station) => station.callSign));
     const ownOlder = await this.withNewestPosition(
       visible.filter((station) => station.own && !heard.has(station.callSign)),
+      viewer,
       APRS_TRACK_RANGE_HOURS['90d'],
     );
     return { stations, ownOlder };
@@ -135,7 +151,10 @@ export class AprsMapService {
     if (!users.size) return [];
 
     const [devices, personal] = await Promise.all([
-      this.deviceRepository.find({ where: { userId: In([...users.keys()]) } }),
+      this.deviceRepository.find({
+        where: { userId: In([...users.keys()]) },
+        relations: { equipment: true },
+      }),
       this.channelRepository.find({
         select: { id: true, stationCallSign: true },
         where: { ownerOperatorId: Not(IsNull()) },
@@ -156,12 +175,87 @@ export class AprsMapService {
     });
   }
 
+  /** The caller's role, looked up only when there is equipment to decide on. */
+  private async findViewer(
+    userId: string,
+    operatorId: string,
+    stations: VisibleStation[],
+  ): Promise<Viewer | null> {
+    if (!stations.some((station) => station.device.equipment)) return null;
+    const operator = await this.operatorRepository.findOne({
+      where: { user: { id: userId } },
+      relations: { user: true },
+    });
+    return operator?.user ? { operatorId, role: operator.user.role } : null;
+  }
+
+  /**
+   * The paired equipment under the inventory rules: volunteers and above see
+   * visible items; hidden ones only their owner or a super admin.
+   */
+  private toEquipment(
+    { equipment }: AprsDevice,
+    viewer: Viewer | null,
+  ): AprsStation['equipment'] {
+    if (
+      !viewer ||
+      !equipment ||
+      equipment.ownerType !== OwnerType.OPERATOR ||
+      !equipment.operatorId ||
+      !effectiveRoleMeetsMinimum(viewer.role, BranchRole.VOLUNTEER)
+    ) {
+      return null;
+    }
+    const allowed =
+      equipment.isVisible ||
+      equipment.operatorId === viewer.operatorId ||
+      viewer.role === GlobalRole.SUPER_ADMIN;
+    return allowed
+      ? {
+          id: equipment.id,
+          label: equipment.label,
+          operatorId: equipment.operatorId,
+        }
+      : null;
+  }
+
+  /**
+   * Per device, when the run of positions that reaches the newest one began.
+   * A run breaks where a track line does.
+   */
+  private async findRunStarts(
+    stations: VisibleStation[],
+    start: Date,
+  ): Promise<Map<string, Date>> {
+    const rows: { deviceId: string; since: Date }[] =
+      await this.positionRepository.query(
+        `SELECT "deviceId", MAX("receivedAt") AS "since" FROM (
+           SELECT "deviceId", "receivedAt",
+             "receivedAt" - LAG("receivedAt") OVER (PARTITION BY "deviceId" ORDER BY "receivedAt") AS "gap"
+           FROM "aprs_positions"
+           WHERE ("deviceId", "callSign") IN (SELECT * FROM unnest($1::uuid[], $2::text[]))
+             AND "receivedAt" >= $3
+         ) AS "points"
+         WHERE "gap" IS NULL OR "gap" > make_interval(secs => $4)
+         GROUP BY "deviceId"`,
+        [
+          stations.map((station) => station.device.id),
+          stations.map((station) => station.callSign),
+          start,
+          GAP_MS / 1000,
+        ],
+      );
+    return new Map(rows.map((row) => [row.deviceId, row.since]));
+  }
+
   /** Stations with a stored position in the window, in one query. */
   private async withNewestPosition(
     stations: VisibleStation[],
+    viewer: Viewer | null,
     hours: number,
   ): Promise<AprsStation[]> {
     if (!stations.length) return [];
+    const start = new Date(Date.now() - hours * HOUR_MS);
 
     const positions = await this.positionRepository
       .createQueryBuilder('position')
@@ -173,6 +267,12 @@ export class AprsMapService {
         'position.longitude',
         'position.receivedAt',
         'position.speedKmh',
+        'position.courseDeg',
+        'position.altitudeM',
+        'position.ambiguity',
+        'position.comment',
+        'position.tocall',
+        'position.raw',
       ])
       // Device and call sign are matched as pairs.
       .where(
@@ -182,9 +282,7 @@ export class AprsMapService {
           callSigns: stations.map((station) => station.callSign),
         },
       )
-      .andWhere('position.receivedAt >= :start', {
-        start: new Date(Date.now() - hours * HOUR_MS),
-      })
+      .andWhere('position.receivedAt >= :start', { start })
       .orderBy('position.deviceId')
       .addOrderBy('position.receivedAt', 'DESC')
       .getMany();
@@ -192,16 +290,37 @@ export class AprsMapService {
       positions.map((position) => [position.deviceId, position]),
     );
 
+    const runStarts = await this.findRunStarts(stations, start);
+
     return stations.flatMap((station) => {
       const position = newest.get(station.device.id);
-      return position ? [this.toStation(station, position)] : [];
+      return position
+        ? [
+            this.toStation(
+              station,
+              position,
+              runStarts.get(station.device.id) ?? null,
+              viewer,
+            ),
+          ]
+        : [];
     });
   }
 
   private toStation(
     { device, callSign, baseCallSign, own }: VisibleStation,
     position: AprsPosition,
+    runStart: Date | null,
+    viewer: Viewer | null,
   ): AprsStation {
+    const lastHeardAt = device.lastHeardAt ?? position.receivedAt;
+    // Read from the stored line, so rows stored before a rule change agree.
+    const header = parseHeader(position.raw);
+    const route = header
+      ? deriveRoute(header.path, position.tocall)
+      : { link: null, hops: [] };
+    const running =
+      lastHeardAt.getTime() - position.receivedAt.getTime() <= GAP_MS;
     return {
       callSign,
       baseCallSign,
@@ -209,7 +328,7 @@ export class AprsMapService {
       latitude: position.latitude,
       longitude: position.longitude,
       positionAt: position.receivedAt,
-      lastHeardAt: device.lastHeardAt ?? position.receivedAt,
+      lastHeardAt,
       speedKmh: position.speedKmh,
       symbol:
         device.lastSymbolTable && device.lastSymbolCode
@@ -225,6 +344,15 @@ export class AprsMapService {
               model: device.lastDeviceModel,
             }
           : null,
+      link: route.link,
+      heardSince: running ? runStart : null,
+      courseDeg: position.courseDeg ?? null,
+      altitudeM: position.altitudeM ?? null,
+      ambiguity: position.ambiguity ?? 0,
+      hops: route.hops,
+      comment: position.comment ?? null,
+      label: device.label ?? null,
+      equipment: this.toEquipment(device, viewer),
     };
   }
 }

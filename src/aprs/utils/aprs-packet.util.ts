@@ -104,7 +104,7 @@ export function parsePosition(
     tocall:
       !isMicE && header.destination.length <= 9 ? header.destination : null,
     device,
-    path: derivePath(header.path),
+    path: derivePath(header.path, header.destination),
   };
 }
 
