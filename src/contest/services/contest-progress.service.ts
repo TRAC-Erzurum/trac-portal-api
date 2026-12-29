@@ -39,17 +39,27 @@ interface ChannelLink {
   communicationChannel: BranchCommunicationChannel | null;
 }
 
+/** MHz with at least three decimals; a fourth is kept only when non-zero. */
+function megahertz(value: number): string {
+  return `${value.toFixed(4).replace(/0$/, '')} MHz`;
+}
+
 /** Label of the first channel: its frequency, else its EchoLink name. */
 function channelLabel(links: ChannelLink[] = []): string | null {
   const [first] = [...links].sort(
     (a, b) => a.createdAt.getTime() - b.createdAt.getTime(),
   );
   if (!first) return null;
-  if (first.simplexFrequency) return first.simplexFrequency;
+  if (first.simplexFrequency) {
+    const simplex = Number(first.simplexFrequency);
+    return Number.isFinite(simplex)
+      ? megahertz(simplex)
+      : first.simplexFrequency;
+  }
   const channel = first.communicationChannel;
   const frequency =
     channel?.txFrequency ?? channel?.rxFrequency ?? channel?.aprsFrequency;
-  if (frequency) return `${Number(frequency)} MHz`;
+  if (frequency) return megahertz(Number(frequency));
   return channel?.echolinkName || null;
 }
 
