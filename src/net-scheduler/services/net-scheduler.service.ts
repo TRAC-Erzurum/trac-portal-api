@@ -21,7 +21,10 @@ import { MembershipService } from '../../branch/services/membership.service';
 import { GlobalRole, BranchRole } from '../../auth/enums/role.enum';
 import { CreateNetDto } from '../../net/dto/create-net.dto';
 import { NetCommunicationChannelDto } from '../../net/dto/net-communication-channel.dto';
-import { normalizeTurkishSearchTerm } from '../../shared/utils/turkish-search.util';
+import {
+  normalizeTurkishSearchTerm,
+  turkishSearchCondition,
+} from '../../shared/utils/turkish-search.util';
 import { resolveStationCallSign } from '../../net/utils/resolve-station-call-sign';
 import {
   addDaysToDateStr,
@@ -604,7 +607,7 @@ export class NetSchedulerService {
     if (search?.trim()) {
       const searchTerm = normalizeTurkishSearchTerm(search);
       qb.andWhere(
-        '(LOWER(s.name) LIKE :search OR LOWER(branch.name) LIKE :search OR LOWER(operator.callSign) LIKE :search)',
+        turkishSearchCondition('s.name', 'branch.name', 'operator.callSign'),
         { search: searchTerm },
       );
     }

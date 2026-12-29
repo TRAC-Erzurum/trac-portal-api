@@ -31,7 +31,10 @@ import {
   NetStatus,
 } from '../../net/utils/net-list.util';
 import { FacetsDto } from '../../shared/dto/facet.dto';
-import { normalizeTurkishSearchTerm } from '../../shared/utils/turkish-search.util';
+import {
+  normalizeTurkishSearchTerm,
+  turkishSearchCondition,
+} from '../../shared/utils/turkish-search.util';
 import {
   isValidCallSignFormat,
   normalizePlainCallSign,
@@ -242,7 +245,7 @@ export class BranchService {
     if (options.search) {
       const searchTerm = normalizeTurkishSearchTerm(options.search);
       qb.andWhere(
-        '(LOWER(branch.name) LIKE :search OR EXISTS (SELECT 1 FROM branch_call_signs bcs WHERE bcs."branchId" = branch.id AND LOWER(bcs."callSign") LIKE :search))',
+        `(${turkishSearchCondition('branch.name')} OR EXISTS (SELECT 1 FROM branch_call_signs bcs WHERE bcs."branchId" = branch.id AND ${turkishSearchCondition('bcs."callSign"')}))`,
         { search: searchTerm },
       );
     }
