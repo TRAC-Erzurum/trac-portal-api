@@ -47,4 +47,4 @@ this.eventEmitter.emit(
 - `@AuditAction('key')`: overrides the key where the derived one is unclear; on a `GET` handler it also makes that route recorded. With `{ actorFromContext: true }` (public sign-in routes) `req.user` is ignored and no row is written unless the handler names the actor.
 - `@SkipAudit()`: leaves a mutating route out, for calls that are not made by a user.
 - `setAuditContext(res, { actorUserId?, success?, target?, skip? })`: adds to the row of the current request; the handler needs `@Res({ passthrough: true })`. `target` is merged with the route params.
-- Put identifiers only in `target`, never free text or personal data. Request and response bodies and query strings are never stored.
+- `target` holds the route params, plus `id` and `label` taken from the handler's response body by `AuditTargetInterceptor` (the label is the first of `name`, `title`, `callSign`, `label`, `code`). A handler can set `target.label` itself with `setAuditContext`; that value wins. Request bodies and query strings are never stored.

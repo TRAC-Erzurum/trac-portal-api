@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ScheduleModule } from '@nestjs/schedule';
 import { EventEmitterModule } from '@nestjs/event-emitter';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AuthModule } from './auth/auth.module';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
@@ -36,6 +36,7 @@ import { StatsModule } from './stats/stats.module';
 import { AuditModule } from './audit/audit.module';
 import { AprsModule } from './aprs/aprs.module';
 import { AuditGuard } from './audit/guards/audit.guard';
+import { AuditTargetInterceptor } from './audit/interceptors/audit-target.interceptor';
 
 @Module({
   imports: [
@@ -93,6 +94,7 @@ import { AuditGuard } from './audit/guards/audit.guard';
   providers: [
     // First, so it sees the requests the other guards refuse.
     { provide: APP_GUARD, useClass: AuditGuard },
+    { provide: APP_INTERCEPTOR, useClass: AuditTargetInterceptor },
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
