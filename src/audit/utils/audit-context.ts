@@ -4,7 +4,6 @@ import { Response } from 'express';
 export interface AuditContext {
   actorUserId?: string | null;
   success?: boolean;
-  /** Identifiers only, never free text or personal data. */
   target?: Record<string, string | undefined>;
   /** Write no row for this request. */
   skip?: boolean;
